@@ -1,0 +1,2 @@
+// Interfaz inicial. Los datos deportivos reales se conectarán en una fase posterior.
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));

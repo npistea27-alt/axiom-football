@@ -1,0 +1,11 @@
+AXIOM FOOTBALL — BASE INICIAL
+
+Incluye una interfaz responsive y estructura inicial de PWA.
+La X incorpora los colores amarillo, azul y rojo de Colombia.
+
+IMPORTANTE: esta versión es una maqueta de interfaz, NO el sistema autónomo.
+Todavía no consulta partidos, cuotas, lesiones ni alineaciones reales; tampoco genera pronósticos ni guarda apuestas en una base de datos.
+
+Para probar: descomprime el ZIP y abre index.html.
+Para instalar desde un enlace como PWA necesitaremos publicar los archivos en un alojamiento HTTPS.
+La siguiente etapa será elegir alojamiento gratuito, sin contratar servicios ni introducir datos de pago.
