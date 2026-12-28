@@ -1,1 +1,19 @@
-// La navegación está integrada y probada en index.html. No se requieren datos externos para cambiar de pantalla.
+const $ = (s,root=document)=>root.querySelector(s);
+const $$ = (s,root=document)=>[...root.querySelectorAll(s)];
+const titles={inicio:"Panel principal",partidos:"Partidos",mercados:"Mercados",clasificacion:"Clasificación",seguimiento:"Seguimiento",historial:"Historial",sistema:"Sistema"};
+function showView(name){$$(".view").forEach(v=>v.classList.toggle("active",v.id===`view-${name}`));$$(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===name));$("#page-title").textContent=titles[name]||"AXIOM FOOTBALL";history.replaceState(null,"",`#${name}`);if(name==="seguimiento")renderBets();if(name==="historial")renderHistory();window.scrollTo({top:0,behavior:"smooth"});}
+$("#main-nav").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(b)showView(b.dataset.view)});
+$$("[data-go]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.go)));
+$("#refresh-btn").addEventListener("click",()=>{const b=$("#refresh-btn");b.style.transform="rotate(180deg)";setTimeout(()=>b.style.transform="",250);});
+$("#date-label").textContent=new Intl.DateTimeFormat("es-CO",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"America/Bogota"}).format(new Date()).toUpperCase()+" · COLOMBIA";
+const KEY="axiom-football-user-records-v1";
+function readBets(){try{return JSON.parse(localStorage.getItem(KEY)||"[]")}catch{return []}}
+function saveBets(a){localStorage.setItem(KEY,JSON.stringify(a))}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function renderBets(){const data=readBets();$("#bet-list").innerHTML=data.length?data.map((x,i)=>`<article class="record"><div><b>${esc(x.match)} — ${esc(x.selection)}</b><small>${esc(x.statusLabel)} · ${esc(x.mode)}${x.odds?` · Cuota ${esc(x.odds)}`:""}${x.stake?` · $${Number(x.stake).toLocaleString("es-CO")} COP`:""} · ${new Date(x.created).toLocaleString("es-CO")}</small>${x.notes?`<small>${esc(x.notes)}</small>`:""}</div><button data-delete="${i}" aria-label="Eliminar registro">Eliminar</button></article>`).join(""):`<div class="empty-state"><h3>Aún no hay registros</h3><p>Las selecciones que registres aparecerán aquí.</p></div>`;$$("[data-delete]").forEach(b=>b.addEventListener("click",()=>{const a=readBets();a.splice(Number(b.dataset.delete),1);saveBets(a);renderBets()}));}
+$("#bet-form").addEventListener("submit",e=>{e.preventDefault();const f=new FormData(e.currentTarget);const status=f.get("status");const statusLabel={elegida:"Elegida por mí",confirmada:"Apuesta confirmada por mí",no_aposte:"No aposté"}[status];const a=readBets();a.unshift({match:f.get("match"),selection:f.get("selection"),status,statusLabel,mode:f.get("mode"),odds:f.get("odds"),stake:f.get("stake"),notes:f.get("notes"),created:new Date().toISOString()});saveBets(a);e.currentTarget.reset();renderBets();});
+function renderHistory(){const a=readBets();$("#h-count").textContent=a.length;$("#h-confirmed").textContent=a.filter(x=>x.status==="confirmada").length;}
+const search=$("#fixture-search"), comp=$("#competition-filter");function filterFixtures(){/* Fixtures intentionally remain empty until verified API data is supplied. */}search?.addEventListener("input",filterFixtures);comp?.addEventListener("change",filterFixtures);
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+let installPrompt;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;$("#install-btn").hidden=false});$("#install-btn").addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$("#install-btn").hidden=true});
+const initial=location.hash.slice(1);if(titles[initial])showView(initial);else showView("inicio");renderHistory();

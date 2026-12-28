@@ -1,17 +1,33 @@
-AXIOM FOOTBALL — actualización de diseño v2
+AXIOM FOOTBALL — versión integral de interfaz
+================================================
 
-Esta versión actualiza la interfaz visual del dashboard con:
-- Clasificación explícita: apuesta aprobada, mejor opción no aprobada, sin apuesta y revisión pendiente.
-- Cobertura de mercados acordados.
-- Criterios de aprobación y trazabilidad de apuestas.
-- Diseño oscuro responsive para móvil y PC.
+Esta entrega consolida la interfaz PWA, navegación, secciones de mercados,
+clasificación, seguimiento local, historial y estado de infraestructura.
 
-IMPORTANTE: es un prototipo de interfaz. No consulta partidos ni cuotas reales, no calcula probabilidades y no registra apuestas. No modifica ni requiere cambios en el servidor Cloudflare.
-
-Para publicar en GitHub Pages:
+PUBLICACIÓN
 1. Descomprime el ZIP.
-2. Entra al repositorio axiom-football en GitHub.
-3. Pulsa Add file > Upload files.
-4. Sube y reemplaza los archivos existentes por los de esta carpeta (incluido index.html).
-5. Pulsa Commit changes.
-6. Espera la actualización de GitHub Pages y recarga la web.
+2. En el repositorio GitHub Pages existente, reemplaza los archivos por el
+   contenido de esta carpeta, conservando la carpeta assets.
+3. Espera la publicación de GitHub Pages y abre el enlace publicado.
+4. En Android, usa el menú del navegador > Añadir a pantalla de inicio /
+   Instalar aplicación.
+
+IMPORTANTE — ESTADO REAL
+- No contiene fixtures, cuotas, alineaciones ni estadísticas inventadas.
+- No conecta todavía el frontend con el Worker de Cloudflare.
+- La API-Football recibió errores de límite por minuto en pruebas previas.
+- No se modificó el servidor ni se incluyó ninguna clave API en el navegador.
+- Los registros de seguimiento se guardan únicamente en el dispositivo.
+- La interfaz no ejecuta apuestas ni transfiere dinero.
+- La PWA puede conservar la carcasa visual offline, pero no analiza partidos
+  automáticamente cuando está cerrada.
+
+PARA ACTIVAR AUTONOMÍA REAL
+Hace falta estabilizar el Worker con caché y límites de frecuencia, integrar
+una fuente de cuotas ejecutables, persistencia remota, scheduler, motor
+estadístico y revisión T−30. Esta entrega deja esas áreas explícitas y
+preparadas en la experiencia de usuario, pero no afirma que ya estén activas.
+
+SEGURIDAD
+La API key debe permanecer como secreto del servidor (Cloudflare), nunca en
+app.js, index.html, repositorio público ni capturas.

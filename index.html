@@ -1,104 +1,178 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080b0a">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="styles.css">
-<title>AXIOM FOOTBALL</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#07110e">
+  <meta name="description" content="AXIOM FOOTBALL — Intelligence behind football.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <title>AXIOM FOOTBALL</title>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#inicio" data-screen="inicio"><span class="mark">◉</span><span><strong>A<span class="flag">X</span>IOM</strong><small>FOOTBALL · INTELLIGENCE BEHIND FOOTBALL</small></span></a>
-  <span class="sys"><i></i> PANEL DE CONTROL</span>
-</header>
-<main>
-  <section class="screen active" id="screen-inicio">
-    <div class="hero"><div><p class="eyebrow">CENTRO DE INTELIGENCIA · FÚTBOL</p><h1>Decisiones basadas<br><em>en evidencia.</em></h1><p class="sub">Análisis de partidos, evaluación de mercados y control de apuestas.</p></div><div class="hero-orbit"><span>AX</span><small>DATA<br>DRIVEN</small></div></div>
-    <div class="notice"><b>PROTOTIPO DE INTERFAZ</b><span>La navegación y las pantallas están disponibles. Los partidos, cuotas y pronósticos reales todavía no están conectados.</span></div>
-    <section class="section"><div class="section-head"><div><p class="eyebrow">VISTA GENERAL</p><h2>Resumen del día</h2></div><span class="pill muted-pill">DATOS NO CONECTADOS</span></div>
-      <div class="stats">
-        <article><small>PARTIDOS · 24 H</small><strong>—</strong><span>Esperando calendario</span></article>
-        <article><small>APUESTAS APROBADAS</small><strong>—</strong><span>Solo tras validar todos los filtros</span></article>
-        <article><small>MEJORES OPCIONES NO APROBADAS</small><strong>—</strong><span>Alternativas sin autorización</span></article>
-        <article><small>REVISIONES T−30</small><strong>—</strong><span>Por confirmar</span></article>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#inicio" aria-label="AXIOM FOOTBALL inicio">
+        <img src="assets/logo.svg" alt="AXIOM FOOTBALL">
+      </a>
+      <div class="side-caption">CENTRO DE INTELIGENCIA</div>
+      <nav id="main-nav">
+        <button class="nav-item active" data-view="inicio"><span>◈</span> Inicio</button>
+        <button class="nav-item" data-view="partidos"><span>◷</span> Partidos</button>
+        <button class="nav-item" data-view="mercados"><span>▦</span> Mercados</button>
+        <button class="nav-item" data-view="clasificacion"><span>◉</span> Clasificación</button>
+        <button class="nav-item" data-view="seguimiento"><span>＋</span> Seguimiento</button>
+        <button class="nav-item" data-view="historial"><span>▤</span> Historial</button>
+        <button class="nav-item" data-view="sistema"><span>⚙</span> Sistema</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="status-dot"></div><span>Modo de análisis</span><strong>PERSONAL</strong>
       </div>
-    </section>
-    <section class="section"><div class="section-head"><div><p class="eyebrow">RADAR AXIOM</p><h2>Prioridad de análisis</h2></div></div><div class="empty-state"><b>Esperando datos deportivos</b><p>Cuando haya calendario y estadísticas, priorizaremos partidos por calidad de información y potencial de análisis. No por cuotas altas.</p></div></section>
-  </section>
+    </aside>
 
-  <section class="screen" id="screen-mercados">
-    <div class="page-heading"><p class="eyebrow">COBERTURA COMPLETA</p><h1>Evaluación de mercados</h1><p class="sub">Cada partido se analiza mercado por mercado. Ningún mercado tiene prioridad automática.</p></div>
-    <div class="notice"><b>CRITERIO AXIOM</b><span>Solo se calcula una probabilidad cuando existen datos específicos suficientes para ese mercado.</span></div>
-    <div class="market-grid">
-      <article><b>Resultado y doble oportunidad</b><p>Local · empate · visitante · 1X · X2 · 12</p></article>
-      <article><b>Hándicaps</b><p>Asiáticos y europeos, según datos disponibles.</p></article>
-      <article><b>Goles</b><p>Totales 0.5–4.5 · por equipo · ambos marcan.</p></article>
-      <article><b>Mitades</b><p>Goles y mercados por primer y segundo tiempo.</p></article>
-      <article><b>Córners</b><p>Totales · por equipo · hándicaps · por mitades.</p></article>
-      <article><b>Tarjetas</b><p>Totales · por equipo · por jugador si hay datos.</p></article>
-      <article><b>Tiros</b><p>Tiros totales y por equipo.</p></article>
-      <article><b>Tiros a puerta</b><p>Totales, por equipo y jugadores cuando sea fiable.</p></article>
-      <article><b>Estadísticas individuales</b><p>Goleadores · asistencias · faltas y otros mercados sustentados.</p></article>
-    </div>
-    <p class="footnote">La selección con mayor probabilidad no necesariamente es la mejor apuesta: también importan la cuota, el valor esperado y la calidad de los datos.</p>
-  </section>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow" id="date-label">CENTRO DE ANÁLISIS · COLOMBIA</div>
+          <h1 id="page-title">Panel principal</h1>
+        </div>
+        <div class="top-actions">
+          <span class="live-pill"><i></i> SISTEMA LOCAL</span>
+          <button class="icon-btn" id="install-btn" hidden title="Instalar aplicación">↓</button>
+          <button class="icon-btn" id="refresh-btn" title="Actualizar vista">↻</button>
+        </div>
+      </header>
 
-  <section class="screen" id="screen-clasificacion">
-    <div class="page-heading"><p class="eyebrow">DECISIÓN POR PARTIDO</p><h1>Clasificación AXIOM</h1><p class="sub">Cada partido tendrá una categoría inequívoca. No se mezclan preferencias estadísticas con apuestas autorizadas.</p></div>
-    <div class="decision-grid">
-      <article class="decision approved"><div class="decision-top"><span class="dot"></span><b>APUESTA APROBADA</b><span class="state">VALIDADA</span></div><h3>Supera todos los filtros</h3><p>Datos suficientes, probabilidad propia sustentada, cuota real verificable y EV mínimo de +5%, sin alertas críticas.</p></article>
-      <article class="decision candidate"><div class="decision-top"><span class="dot"></span><b>MEJOR OPCIÓN NO APROBADA</b><span class="state">NO APROBADA</span></div><h3>Mejor alternativa evaluada</h3><p>Se muestra el motivo exacto por el que no se aprueba: cuota insuficiente, EV, datos incompletos o contexto pendiente.</p></article>
-      <article class="decision no-bet"><div class="decision-top"><span class="dot"></span><b>SIN APUESTA</b><span class="state">NO APOSTAR</span></div><h3>Ningún mercado supera los filtros</h3><p>AXIOM no fuerza una selección ni inventa una recomendación para completar el informe.</p></article>
-      <article class="decision pending"><div class="decision-top"><span class="dot"></span><b>REVISIÓN PENDIENTE</b><span class="state">PENDIENTE</span></div><h3>Falta una comprobación importante</h3><p>Por ejemplo, alineaciones oficiales o información necesaria para la revisión prepartido T−30.</p></article>
-    </div>
-    <section class="section"><h2>Filtros obligatorios de aprobación</h2><div class="checks">
-      <div><span>01</span><b>Datos suficientes</b><small>Forma, localía, métricas y novedades verificadas.</small></div>
-      <div><span>02</span><b>Probabilidad propia</b><small>Modelo adecuado al mercado, sin cifras inventadas.</small></div>
-      <div><span>03</span><b>Cuota verificable</b><small>Casa disponible y hora de consulta registrada.</small></div>
-      <div><span>04</span><b>EV mínimo +5%</b><small>Probabilidad × cuota − 1.</small></div>
-      <div><span>05</span><b>Revisión T−30</b><small>Revisar alineaciones y recalcular.</small></div>
-    </div></section>
-  </section>
+      <section class="view active" id="view-inicio">
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow green">INTELLIGENCE BEHIND FOOTBALL.</div>
+            <h2>Decisiones basadas<br>en <em>evidencia.</em></h2>
+            <p>Analiza cada partido, contrasta mercados y exige valor estadístico antes de aprobar una selección.</p>
+            <button class="primary-btn" data-go="partidos">Explorar partidos <span>→</span></button>
+          </div>
+          <div class="hero-mark"><img src="assets/ball-mark.svg" alt=""></div>
+        </div>
 
-  <section class="screen" id="screen-historial">
-    <div class="page-heading"><p class="eyebrow">SEGUIMIENTO Y AUDITORÍA</p><h1>Historial de apuestas</h1><p class="sub">La recomendación, tu elección y la apuesta realmente realizada se registran por separado.</p></div>
-    <div class="tracking">
-      <div><b>Recomendada por AXIOM</b><span>Selección original, mercado y clasificación.</span></div>
-      <div><b>Elegida por mí</b><span>La selección que decides tomar.</span></div>
-      <div><b>Confirmada como apostada</b><span>Registro de si realmente la realizaste, modalidad, cuota e importe opcional.</span></div>
-      <div><b>Liquidada y auditada</b><span>Resultado, rendimiento, ROI y comparación con la evaluación inicial.</span></div>
-    </div>
-    <div class="empty-state"><b>Historial todavía vacío</b><p>No hay apuestas reales registradas. Cuando exista información, aquí aparecerán resultados y métricas auditables.</p></div>
-  </section>
-</main>
-<nav class="bottom" aria-label="Navegación principal">
-  <a href="#inicio" data-screen="inicio" class="active"><span>⌂</span><small>Inicio</small></a>
-  <a href="#mercados" data-screen="mercados"><span>◷</span><small>Mercados</small></a>
-  <a href="#clasificacion" data-screen="clasificacion"><span>◎</span><small>Clasificación</small></a>
-  <a href="#historial" data-screen="historial"><span>▣</span><small>Historial</small></a>
-</nav>
-<footer>AXIOM FOOTBALL <span>·</span> INTELLIGENCE BEHIND FOOTBALL</footer>
-<script>
-(function () {
-  const screens = Array.from(document.querySelectorAll('.screen'));
-  const links = Array.from(document.querySelectorAll('[data-screen]'));
-  function show(name) {
-    const valid = ['inicio', 'mercados', 'clasificacion', 'historial'].includes(name) ? name : 'inicio';
-    screens.forEach(s => s.classList.toggle('active', s.id === 'screen-' + valid));
-    document.querySelectorAll('.bottom a').forEach(a => a.classList.toggle('active', a.dataset.screen === valid));
-    window.scrollTo({top: 0, behavior: 'instant'});
-  }
-  links.forEach(link => link.addEventListener('click', function (event) {
-    event.preventDefault();
-    const name = this.dataset.screen || 'inicio';
-    history.replaceState(null, '', '#' + name);
-    show(name);
-  }));
-  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
-  show(location.hash.slice(1) || 'inicio');
-})();
-</script>
+        <div class="section-heading"><div><div class="eyebrow">VENTANA OPERATIVA</div><h3>Resumen de las próximas 24 horas</h3></div><span class="subtle">Horario Colombia · UTC−5</span></div>
+        <div class="metric-grid">
+          <article class="metric"><span>PARTIDOS DETECTADOS</span><strong id="m-fixtures">—</strong><small>Requiere conexión deportiva</small></article>
+          <article class="metric"><span>ANÁLISIS DISPONIBLES</span><strong id="m-analyses">—</strong><small>Sin datos inventados</small></article>
+          <article class="metric"><span>REVISIÓN T−30</span><strong id="m-pending">—</strong><small>Alineaciones por verificar</small></article>
+          <article class="metric accent"><span>APUESTAS APROBADAS</span><strong id="m-approved">—</strong><small>EV mínimo +5% y cuota verificable</small></article>
+        </div>
+
+        <div class="dashboard-grid">
+          <article class="panel radar-panel">
+            <div class="panel-head"><div><div class="eyebrow">PRIORIZACIÓN</div><h3>Radar AXIOM</h3></div><span class="tag neutral">SIN DATOS EN VIVO</span></div>
+            <div class="radar-empty"><div class="radar-ring"><span>AX</span></div><div><b>Radar en espera de datos</b><p>Ordenará partidos por calidad de información y potencial estadístico, nunca por cuota alta.</p></div></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><div class="eyebrow">CONTROL DE CALIDAD</div><h3>Estado de cobertura</h3></div></div>
+            <ul class="coverage-list">
+              <li><span>Champions League</span><b class="pending">Pendiente</b></li>
+              <li><span>Premier League</span><b class="pending">Pendiente</b></li>
+              <li><span>LaLiga</span><b class="pending">Pendiente</b></li>
+              <li><span>Serie A · Bundesliga · Ligue 1</span><b class="pending">Pendiente</b></li>
+              <li><span>Liga colombiana</span><b class="pending">Pendiente</b></li>
+              <li><span>Libertadores · Sudamericana</span><b class="pending">Pendiente</b></li>
+            </ul>
+          </article>
+        </div>
+        <div class="notice"><span>ⓘ</span><div><b>Conexión de datos aún no validada</b><p>La interfaz está lista para recibir fixtures, estadísticas, cuotas y alineaciones. El proveedor API-Football ha aplicado límites de solicitudes en las pruebas anteriores. No se mostrarán partidos ni cifras ficticias mientras se prepara una capa de caché y control de consultas.</p></div></div>
+      </section>
+
+      <section class="view" id="view-partidos">
+        <div class="section-heading"><div><div class="eyebrow">AGENDA DE COMPETICIONES</div><h3>Partidos próximos</h3></div><span class="tag neutral">PRÓXIMAS 24 H</span></div>
+        <div class="filter-row">
+          <input id="fixture-search" type="search" placeholder="Buscar equipo o competición…" aria-label="Buscar partidos">
+          <select id="competition-filter"><option value="">Todas las competiciones</option><option>Champions League</option><option>Premier League</option><option>LaLiga</option><option>Serie A</option><option>Bundesliga</option><option>Liga colombiana</option><option>Ligue 1</option><option>Copa Libertadores</option><option>Copa Sudamericana</option></select>
+        </div>
+        <div id="fixtures-list" class="empty-state large"><div class="empty-icon">◷</div><h3>Esperando calendario verificado</h3><p>Cuando la fuente deportiva esté conectada, aquí aparecerán los partidos de las próximas 24 horas, agrupados por competición y hora de Colombia.</p><button class="secondary-btn" data-go="sistema">Ver estado de conexión</button></div>
+      </section>
+
+      <section class="view" id="view-mercados">
+        <div class="section-heading"><div><div class="eyebrow">MOTOR MULTIMERCADO</div><h3>Mercados evaluables</h3></div><span class="tag green-tag">SIN MERCADO FAVORITO</span></div>
+        <p class="lead">Cada mercado se evalúa únicamente cuando existen datos específicos suficientes. La mayor probabilidad no implica automáticamente el mejor valor.</p>
+        <div class="market-grid">
+          <article class="market-card"><b>Resultado</b><span>1X2 · doble oportunidad</span><small>Forma, Elo, localía y fuerza rival</small></article>
+          <article class="market-card"><b>Hándicaps</b><span>Asiático · europeo</span><small>Diferencia esperada y distribución de goles</small></article>
+          <article class="market-card"><b>Goles</b><span>Totales 0.5–4.5 · por equipo · mitades</span><small>Poisson / Dixon-Coles si procede</small></article>
+          <article class="market-card"><b>Ambos marcan</b><span>Sí / No</span><small>Producción y concesión ofensiva</small></article>
+          <article class="market-card"><b>Córners</b><span>Totales · equipo · hándicap · mitades</span><small>Volumen, ritmo, bandas y estado de partido</small></article>
+          <article class="market-card"><b>Tarjetas</b><span>Totales · equipo · jugador</span><small>Árbitro, faltas, rivalidad y roles</small></article>
+          <article class="market-card"><b>Jugador</b><span>Tiros · tiros a puerta · goleador · asistencias</span><small>Minutos, titularidad y función táctica</small></article>
+          <article class="market-card"><b>Otros</b><span>Faltas y estadísticas individuales</span><small>Solo con cobertura fiable y suficiente</small></article>
+        </div>
+        <div class="notice"><span>⚑</span><div><b>Regla de abstención</b><p>Un mercado sin estadísticas específicas, cuota verificable o contexto suficiente no se fuerza: se marca como no evaluable o revisión pendiente.</p></div></div>
+      </section>
+
+      <section class="view" id="view-clasificacion">
+        <div class="section-heading"><div><div class="eyebrow">DECISIÓN POR PARTIDO</div><h3>Clasificación AXIOM</h3></div></div>
+        <div class="classification-grid">
+          <article class="class-card approved"><div class="class-symbol">✓</div><b>APUESTA APROBADA</b><p>Datos suficientes, probabilidad propia sustentada, cuota real ejecutable, EV ≥ +5%, cuota por encima del mínimo y sin alertas críticas.</p></article>
+          <article class="class-card best"><div class="class-symbol">◎</div><b>MEJOR OPCIÓN NO APROBADA</b><p>Mejor perfil estadístico, pero falla un filtro. Se informa el motivo exacto: cuota, EV, datos o alineaciones.</p></article>
+          <article class="class-card none"><div class="class-symbol">—</div><b>SIN APUESTA</b><p>Ningún mercado supera el umbral de evidencia y valor. La abstención es una decisión válida.</p></article>
+          <article class="class-card review"><div class="class-symbol">◷</div><b>REVISIÓN PENDIENTE</b><p>Falta información crítica. La selección no se confirma hasta la revisión T−30 con alineaciones oficiales.</p></article>
+        </div>
+        <article class="panel formula-panel"><div class="eyebrow">FILTROS MATEMÁTICOS</div><h3>Reglas de aprobación</h3><div class="formula-list"><div><span>Cuota justa</span><code>1 / P</code></div><div><span>Cuota mínima de seguridad</span><code>1.05 / P</code></div><div><span>Valor esperado</span><code>(P × cuota) − 1</code></div></div><p class="subtle">P = probabilidad propia expresada entre 0 y 1. Una cuota de consenso no se considera cuota ejecutable. Sin cuota verificable: SIN CUOTA — NO APROBADA.</p></article>
+      </section>
+
+      <section class="view" id="view-seguimiento">
+        <div class="section-heading"><div><div class="eyebrow">REGISTRO PERSONAL</div><h3>Seguimiento de apuestas</h3></div></div>
+        <div class="notice"><span>ⓘ</span><div><b>Recomendación y apuesta real son registros distintos</b><p>AXIOM no ejecuta apuestas ni mueve dinero. Registra por separado lo recomendado, lo que elegiste y lo que confirmas haber apostado.</p></div></div>
+        <form id="bet-form" class="panel form-panel">
+          <div class="panel-head"><h3>Registrar una selección</h3><span class="tag neutral">OPCIONAL</span></div>
+          <div class="form-grid">
+            <label>Partido<input name="match" required placeholder="Ej. Equipo A vs Equipo B"></label>
+            <label>Mercado / selección<input name="selection" required placeholder="Ej. Ambos marcan — Sí"></label>
+            <label>Estado<select name="status"><option value="elegida">Elegida por mí</option><option value="confirmada">Confirmo que la aposté</option><option value="no_aposte">No aposté</option></select></label>
+            <label>Modalidad<select name="mode"><option>Individual</option><option>Combinada</option><option>Ambas</option></select></label>
+            <label>Cuota real (opcional)<input name="odds" type="number" min="1.01" step="0.01" placeholder="Ej. 1.85"></label>
+            <label>Importe COP (opcional)<input name="stake" type="number" min="0" step="100" placeholder="Ej. 10000"></label>
+            <label class="wide">Nota (opcional)<textarea name="notes" rows="2" placeholder="Casa, segunda selección, contexto…"></textarea></label>
+          </div>
+          <button class="primary-btn" type="submit">Guardar en este dispositivo <span>→</span></button>
+          <p class="subtle tiny">Los registros se guardan localmente en este navegador. No se sincronizan con la nube ni se envían a terceros.</p>
+        </form>
+        <div id="bet-list" class="record-list"></div>
+      </section>
+
+      <section class="view" id="view-historial">
+        <div class="section-heading"><div><div class="eyebrow">AUDITORÍA Y CALIBRACIÓN</div><h3>Historial de análisis</h3></div></div>
+        <div class="metric-grid history-metrics">
+          <article class="metric"><span>PREDICCIONES REGISTRADAS</span><strong id="h-count">0</strong><small>En este dispositivo</small></article>
+          <article class="metric"><span>APUESTAS CONFIRMADAS</span><strong id="h-confirmed">0</strong><small>Declaradas por el usuario</small></article>
+          <article class="metric"><span>RESULTADOS LIQUIDADOS</span><strong>—</strong><small>Sin feed de resultados</small></article>
+          <article class="metric"><span>ROI / CALIBRACIÓN</span><strong>—</strong><small>No calculable todavía</small></article>
+        </div>
+        <div class="empty-state"><div class="empty-icon">▤</div><h3>Auditoría preparada</h3><p>La capa de datos conservará detalle durante 72 horas tras liquidación y agregados móviles de hasta 90 días. Los indicadores solo se calcularán con resultados y cuotas verificadas.</p></div>
+      </section>
+
+      <section class="view" id="view-sistema">
+        <div class="section-heading"><div><div class="eyebrow">INFRAESTRUCTURA</div><h3>Estado del sistema</h3></div><span class="tag warning">INTEGRACIÓN PENDIENTE</span></div>
+        <div class="system-grid">
+          <article class="panel"><div class="eyebrow">INTERFAZ</div><h3><span class="ok-dot"></span> Operativa</h3><p>Vistas, navegación, diseño adaptable y almacenamiento local disponibles.</p></article>
+          <article class="panel"><div class="eyebrow">FUENTE DEPORTIVA</div><h3><span class="warn-dot"></span> No validada</h3><p>API-Football: clave configurada en Cloudflare según la prueba anterior, pero las consultas recibieron límite de solicitudes por minuto.</p></article>
+          <article class="panel"><div class="eyebrow">CUOTAS MULTICASA</div><h3><span class="warn-dot"></span> No conectadas</h3><p>Falta una fuente verificable para Pinnacle, bet365, Betfair, William Hill y Unibet, según disponibilidad legal y cobertura.</p></article>
+          <article class="panel"><div class="eyebrow">AUTOMATIZACIÓN CLOUD</div><h3><span class="warn-dot"></span> Pendiente</h3><p>Para operar cerrada la app se requiere backend, caché, scheduler, almacenamiento y notificaciones. La interfaz por sí sola no ejecuta procesos en segundo plano.</p></article>
+        </div>
+        <article class="panel integration-panel">
+          <div class="eyebrow">PLAN DE INTEGRACIÓN SEGURA</div><h3>Qué falta para activar el análisis autónomo</h3>
+          <ol class="steps">
+            <li><b>Estabilizar API-Football.</b><span>Controlar frecuencia, caché por competición/fecha y deduplicación para respetar el límite de 100 solicitudes diarias.</span></li>
+            <li><b>Conectar cuotas.</b><span>Obtener cuotas actuales con casa, mercado, timestamp y disponibilidad real; no confundir consenso con precio ejecutable.</span></li>
+            <li><b>Motor estadístico.</b><span>Construir probabilidades, EV y modelos de goles/córners/tarjetas únicamente con muestras suficientes.</span></li>
+            <li><b>Revisión T−30.</b><span>Verificar alineaciones oficiales y recalcular; dejar en revisión si aún no se publican.</span></li>
+            <li><b>Automatización y auditoría.</b><span>Programar consultas agrupadas, persistencia, liquidación, limpieza y notificaciones resumidas.</span></li>
+          </ol>
+          <div class="security-note">La clave API debe permanecer únicamente como secreto del servidor. Nunca se debe insertar en el código del navegador, compartir en capturas ni publicar en GitHub.</div>
+        </article>
+      </section>
+      <footer>AXIOM FOOTBALL <span>·</span> INTELLIGENCE BEHIND FOOTBALL. <span class="footer-right">Análisis responsable · Sin ejecución de apuestas</span></footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
 </body>
 </html>

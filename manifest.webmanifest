@@ -1,1 +1,18 @@
-{"name":"AXIOM FOOTBALL","short_name":"AXIOM","start_url":"./","display":"standalone","background_color":"#080b0a","theme_color":"#080b0a","lang":"es"}
+{
+  "name": "AXIOM FOOTBALL",
+  "short_name": "AXIOM",
+  "description": "Intelligence behind football.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07110e",
+  "theme_color": "#07110e",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
