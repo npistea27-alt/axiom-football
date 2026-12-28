@@ -1,11 +1,17 @@
-AXIOM FOOTBALL — BASE INICIAL
+AXIOM FOOTBALL — actualización de diseño v2
 
-Incluye una interfaz responsive y estructura inicial de PWA.
-La X incorpora los colores amarillo, azul y rojo de Colombia.
+Esta versión actualiza la interfaz visual del dashboard con:
+- Clasificación explícita: apuesta aprobada, mejor opción no aprobada, sin apuesta y revisión pendiente.
+- Cobertura de mercados acordados.
+- Criterios de aprobación y trazabilidad de apuestas.
+- Diseño oscuro responsive para móvil y PC.
 
-IMPORTANTE: esta versión es una maqueta de interfaz, NO el sistema autónomo.
-Todavía no consulta partidos, cuotas, lesiones ni alineaciones reales; tampoco genera pronósticos ni guarda apuestas en una base de datos.
+IMPORTANTE: es un prototipo de interfaz. No consulta partidos ni cuotas reales, no calcula probabilidades y no registra apuestas. No modifica ni requiere cambios en el servidor Cloudflare.
 
-Para probar: descomprime el ZIP y abre index.html.
-Para instalar desde un enlace como PWA necesitaremos publicar los archivos en un alojamiento HTTPS.
-La siguiente etapa será elegir alojamiento gratuito, sin contratar servicios ni introducir datos de pago.
+Para publicar en GitHub Pages:
+1. Descomprime el ZIP.
+2. Entra al repositorio axiom-football en GitHub.
+3. Pulsa Add file > Upload files.
+4. Sube y reemplaza los archivos existentes por los de esta carpeta (incluido index.html).
+5. Pulsa Commit changes.
+6. Espera la actualización de GitHub Pages y recarga la web.
