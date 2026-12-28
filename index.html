@@ -11,17 +11,38 @@
 <div class="notice"><b>PROTOTIPO DE INTERFAZ</b><span>Los paneles muestran la estructura de trabajo. No hay partidos, cuotas ni pronósticos reales conectados todavía.</span></div>
 <section class="section"><div class="section-head"><div><p class="eyebrow">VISTA GENERAL</p><h2>Resumen del día</h2></div><span class="pill muted-pill">DATOS NO CONECTADOS</span></div>
 <div class="stats"><article><small>PARTIDOS · 24 H</small><strong>—</strong><span>Esperando calendario</span></article><article><small>APUESTAS APROBADAS</small><strong>—</strong><span>Solo tras validar todos los filtros</span></article><article><small>MEJORES OPCIONES NO APROBADAS</small><strong>—</strong><span>Alternativas sin autorización</span></article><article><small>REVISIONES T−30</small><strong>—</strong><span>Por confirmar</span></article></div></section>
-<section class="section"><div class="section-head"><div><p class="eyebrow">DECISIÓN POR PARTIDO</p><h2>Clasificación AXIOM</h2></div></div>
+<section class="section" id="clasificacion"><div class="section-head"><div><p class="eyebrow">DECISIÓN POR PARTIDO</p><h2>Clasificación AXIOM</h2></div></div>
 <div class="decision-grid"><article class="decision approved"><div class="decision-top"><span class="dot"></span><b>APUESTA APROBADA</b><span class="state">VALIDADA</span></div><h3>Selección que supera todos los filtros</h3><p>Datos suficientes · probabilidad sustentada · cuota real verificable · EV mínimo +5% · sin alertas críticas.</p></article>
 <article class="decision candidate"><div class="decision-top"><span class="dot"></span><b>MEJOR OPCIÓN NO APROBADA</b><span class="state">NO APROBADA</span></div><h3>Mejor alternativa estadística</h3><p>Se muestra con el motivo exacto por el que no puede aprobarse: cuota, EV, datos o contexto.</p></article>
 <article class="decision no-bet"><div class="decision-top"><span class="dot"></span><b>SIN APUESTA</b><span class="state">NO APOSTAR</span></div><h3>Ningún mercado supera los filtros</h3><p>AXIOM no fuerza una selección ni inventa una recomendación para completar el informe.</p></article>
 <article class="decision pending"><div class="decision-top"><span class="dot"></span><b>REVISIÓN PENDIENTE</b><span class="state">PENDIENTE</span></div><h3>Falta una comprobación importante</h3><p>Por ejemplo, alineaciones oficiales o información necesaria para la revisión T−30.</p></article></div></section>
-<section class="section"><div class="section-head"><div><p class="eyebrow">COBERTURA DE MERCADOS</p><h2>Todos los mercados, partido a partido</h2></div><span class="pill">SIN MERCADO FAVORITO</span></div>
+<section class="section" id="mercados"><div class="section-head"><div><p class="eyebrow">COBERTURA DE MERCADOS</p><h2>Todos los mercados, partido a partido</h2></div><span class="pill">SIN MERCADO FAVORITO</span></div>
 <div class="market-grid"><article><b>Resultado y hándicaps</b><p>1X2 · doble oportunidad · asiáticos · europeos</p></article><article><b>Goles</b><p>Totales 0.5–4.5 · por equipo · por mitades · ambos marcan</p></article><article><b>Córners</b><p>Totales · por equipo · hándicaps · por mitades</p></article><article><b>Tarjetas</b><p>Totales · por equipo · jugadores si hay datos fiables</p></article><article><b>Tiros y tiros a puerta</b><p>Totales · por equipo · estadísticas individuales</p></article><article><b>Jugadores y disciplina</b><p>Goleadores · asistencias · faltas · mercados individuales</p></article></div>
 <p class="footnote">Cada mercado se evalúa solo si existen datos específicos suficientes. La mayor probabilidad no equivale automáticamente a la mejor apuesta.</p></section>
 <section class="section"><div class="section-head"><div><p class="eyebrow">CONTROL DE CALIDAD</p><h2>Qué valida una aprobación</h2></div></div><div class="checks"><div><span>01</span><b>Datos y contexto suficientes</b><small>Forma, local/visitante, rivales, métricas y novedades verificadas.</small></div><div><span>02</span><b>Probabilidad propia sustentada</b><small>Modelo adecuado al mercado; sin estimaciones inventadas.</small></div><div><span>03</span><b>Cuota real verificable</b><small>Casa disponible, hora de consulta y comparación de cuotas.</small></div><div><span>04</span><b>Valor esperado mínimo +5%</b><small>EV = probabilidad propia × cuota − 1.</small></div><div><span>05</span><b>Revisión T−30</b><small>Revisar alineaciones y volver a calcular antes del partido.</small></div></div></section>
-<section class="section"><div class="section-head"><div><p class="eyebrow">SEGUIMIENTO</p><h2>Mis apuestas e historial</h2></div></div><div class="tracking"><div><b>Recomendada por AXIOM</b><span>La sugerencia original y su clasificación.</span></div><div><b>Elegida por mí</b><span>La selección que decides tomar.</span></div><div><b>Confirmada como apostada</b><span>Registro separado de la elección.</span></div><div><b>Liquidada y auditada</b><span>Resultado, cuota, rendimiento y rentabilidad.</span></div></div></section>
+<section class="section" id="seguimiento"><div class="section-head"><div><p class="eyebrow">SEGUIMIENTO</p><h2>Mis apuestas e historial</h2></div></div><div class="tracking"><div><b>Recomendada por AXIOM</b><span>La sugerencia original y su clasificación.</span></div><div><b>Elegida por mí</b><span>La selección que decides tomar.</span></div><div><b>Confirmada como apostada</b><span>Registro separado de la elección.</span></div><div><b>Liquidada y auditada</b><span>Resultado, cuota, rendimiento y rentabilidad.</span></div></div></section>
 </main>
 <nav class="bottom"><a class="active" href="#inicio">⌂<small>Inicio</small></a><a href="#mercados">◷<small>Mercados</small></a><a href="#clasificacion">◎<small>Clasificación</small></a><a href="#seguimiento">▣<small>Historial</small></a></nav>
 <footer>AXIOM FOOTBALL <span>·</span> INTELLIGENCE BEHIND FOOTBALL</footer>
+<script>
+(function () {
+  const links = Array.from(document.querySelectorAll('.bottom a'));
+  function markActive() {
+    const current = location.hash || '#inicio';
+    links.forEach(link => link.classList.toggle('active', link.getAttribute('href') === current));
+  }
+  links.forEach(link => {
+    link.addEventListener('click', function (event) {
+      const target = document.querySelector(this.getAttribute('href'));
+      if (!target) return;
+      event.preventDefault();
+      history.replaceState(null, '', this.getAttribute('href'));
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      markActive();
+    });
+  });
+  window.addEventListener('hashchange', markActive);
+  markActive();
+})();
+</script>
 </body></html>
