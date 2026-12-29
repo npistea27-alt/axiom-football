@@ -4,7 +4,7 @@
  * `evaluateMarkets` para no duplicar motores ni mezclar familias.
  */
 
-import { MIXED_POLICY, PROVENANCE_MODES, evaluateMarkets } from "./market-catalog.js";
+import { MIXED_POLICY, PROVENANCE_MODES, evaluateMarkets, filterByScope } from "./market-catalog.js";
 import { describeInstant } from "./time-zone.js";
 
 export const MODEL_STATUS = "NO_VALIDADO";
@@ -175,6 +175,8 @@ export function buildMatchReport({
   kickoff = null,
   timeZone = null,
   leagueId = null,
+  season = null,
+  leagueLabel = null,
   cardSettlement = "STANDARD",
   formSize = 5,
   includeSynthetic = false,
@@ -199,8 +201,16 @@ export function buildMatchReport({
     value !== null && value !== undefined && String(value).trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
   const hasTeams = isTeamId(homeTeamId) && isTeamId(awayTeamId);
 
+  const normalizedLeagueId = Number.isFinite(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null;
+  const normalizedSeason = Number.isFinite(Number(season)) && Number(season) > 0 ? Number(season) : null;
+
+  // El alcance se aplica antes de la forma, el h2h y los mercados: la tarjeta del
+  // equipo no puede enseñar partidos de una competición que el mercado excluye.
+  const scopedByLeague = filterByScope(scopedHistory, { leagueId: normalizedLeagueId, season: normalizedSeason });
+  const inScope = scopedByLeague.records;
+
   const teamMatches = (teamId) =>
-    scopedHistory.filter((record) => record.homeTeamId === teamId || record.awayTeamId === teamId);
+    inScope.filter((record) => record.homeTeamId === teamId || record.awayTeamId === teamId);
 
   const homeMatches = isTeamId(homeTeamId) ? teamMatches(Number(homeTeamId)) : [];
   const awayMatches = isTeamId(awayTeamId) ? teamMatches(Number(awayTeamId)) : [];
@@ -216,7 +226,6 @@ export function buildMatchReport({
     return fallback;
   };
 
-  const normalizedLeagueId = Number.isFinite(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null;
   const teamIds = new Set(scope.flatMap((record) => [record.homeTeamId, record.awayTeamId]));
 
   let evaluation = null;
@@ -225,6 +234,7 @@ export function buildMatchReport({
       homeTeamId: Number(homeTeamId),
       awayTeamId: Number(awayTeamId),
       leagueId: normalizedLeagueId,
+      season: normalizedSeason,
       referenceDate: referenceIso,
       dataset: history,
       cardSettlement,
@@ -243,6 +253,19 @@ export function buildMatchReport({
     reason: blocked ? evaluation.provenance.reason : null
   };
 
+  // Alcance declarado: qué competiciones y temporadas alimentan de verdad la muestra.
+  const scopeFacts = {
+    leagueId: normalizedLeagueId,
+    season: normalizedSeason,
+    applied: scopedByLeague.applied,
+    removed: scopedByLeague.removed,
+    leagues: scopedByLeague.kept.leagues,
+    seasons: scopedByLeague.kept.seasons,
+    availableLeagues: scopedByLeague.available.leagues,
+    availableSeasons: scopedByLeague.available.seasons
+  };
+
+  const nameOfLeague = (id) => (typeof leagueLabel === "function" ? leagueLabel(id) : `Liga ${id}`);
   const notes = [];
   if (!hasTeams) notes.push("Selecciona equipo local y visitante para generar el informe.");
   if (scope.length === 0 && hasTeams) {
@@ -264,8 +287,31 @@ export function buildMatchReport({
   if (excluded > 0 && !blocked) {
     notes.push(`Se excluyeron ${excluded} registros no reales de la evaluación.`);
   }
+  if (scopeFacts.applied) {
+    const filtro = [
+      scopeFacts.leagueId ? `competición ${nameOfLeague(scopeFacts.leagueId)}` : null,
+      scopeFacts.season ? `temporada ${scopeFacts.season}` : null
+    ]
+      .filter(Boolean)
+      .join(" y ");
+    notes.push(
+      `Filtro aplicado: ${filtro}. Se descartaron ${scopeFacts.removed} registros de otras competiciones o temporadas en todas las familias.`
+    );
+    if (scopeFacts.removed > 0 && scopedByLeague.records.length === 0) {
+      notes.push("El filtro no deja ningún partido de estos equipos: no hay muestra para evaluar con esa competición o temporada.");
+    }
+  } else {
+    if (scopeFacts.leagues.length > 1) {
+      notes.push(
+        `La muestra mezcla ${scopeFacts.leagues.length} competiciones (${scopeFacts.leagues.map(nameOfLeague).join(", ")}). Selecciona una competición para que goles, corners, tarjetas y tiros salgan del mismo campeonato.`
+      );
+    }
+    if (scopeFacts.seasons.length > 1) {
+      notes.push(`La muestra mezcla ${scopeFacts.seasons.length} temporadas (${scopeFacts.seasons.join(", ")}).`);
+    }
+  }
 
-  const manifest = pickManifest(manifests, normalizedLeagueId, teamIds);
+  const manifest = pickManifest(manifests, normalizedLeagueId, teamIds, normalizedSeason);
   const reference_ = {
     iso: referenceIso,
     zone: timeZone,
@@ -292,6 +338,8 @@ export function buildMatchReport({
     referenceDate: referenceIso,
     reference: reference_,
     leagueId: normalizedLeagueId,
+    season: normalizedSeason,
+    scope: scopeFacts,
     blocked,
     mode,
     teams: {
@@ -316,10 +364,12 @@ export function buildMatchReport({
 }
 
 /** Manifiesto de importación que cubre la liga del informe, si existe. */
-function pickManifest(manifests, leagueId, teamIds) {
+function pickManifest(manifests, leagueId, teamIds, season = null) {
   const list = Array.isArray(manifests) ? manifests.filter(Boolean) : [];
   if (list.length === 0) return null;
-  const byLeague = leagueId === null ? list : list.filter((manifest) => Number(manifest.leagueId) === leagueId);
+  const bySeason = season === null ? list : list.filter((manifest) => Number(manifest.season) === Number(season));
+  const pool0 = bySeason.length > 0 ? bySeason : list;
+  const byLeague = leagueId === null ? pool0 : pool0.filter((manifest) => Number(manifest.leagueId) === leagueId);
   const pool = byLeague.length > 0 ? byLeague : list;
   const covering = pool.filter(
     (manifest) => Array.isArray(manifest.teamIds) && manifest.teamIds.some((id) => teamIds.has(Number(id)))

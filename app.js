@@ -676,6 +676,7 @@ $("#refresh-btn").addEventListener("click", () => {
 
 $("#fixture-search")?.addEventListener("input", filterFixtures);
 $("#competition-filter")?.addEventListener("change", filterFixtures);
+$("#report-competition")?.addEventListener("change", refreshMatchReportOptions);
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
@@ -1265,6 +1266,19 @@ function leagueName(leagueId) {
   return window.AXIOM_LEAGUES?.leagueLabel?.(leagueId) ?? `Liga ${leagueId}`;
 }
 
+/** Misma etiqueta en pantalla, Markdown y registro: una sola fuente. */
+function scopeLabel(report) {
+  const exportApi = window.AXIOM_REPORT_EXPORT;
+  if (typeof exportApi?.reportScopeLabel === "function") {
+    return exportApi.reportScopeLabel(report, { leagueLabel: leagueName });
+  }
+  const leagues = report?.scope?.leagues ?? [];
+  if (report?.leagueId) return leagueName(report.leagueId);
+  if (leagues.length === 1) return leagueName(leagues[0]);
+  if (leagues.length > 1) return `${leagues.length} competiciones`;
+  return "Competición sin identificar";
+}
+
 function datasetTeamIndex(dataset) {
   const teams = new Map();
   for (const record of dataset) {
@@ -1284,15 +1298,33 @@ function refreshMatchReportOptions() {
   }
 
   const select = $("#report-competition");
+  const seasonSelect = $("#report-season");
+  const leagueOf = (record) => Number(record.leagueId);
+  const seasonOf = (record) => Number(record.season);
+  const unique = (values) => [...new Set(values.filter((id) => Number.isFinite(id) && id > 0))].sort((a, b) => a - b);
+
+  const fillSeasons = (records) => {
+    if (!seasonSelect) return;
+    const current = seasonSelect.value;
+    const seasons = unique(records.map(seasonOf));
+    seasonSelect.innerHTML = `<option value="">Todas las temporadas</option>${seasons
+      .map((id) => `<option value="${id}">${id}</option>`)
+      .join("")}`;
+    seasonSelect.value = seasons.some((id) => String(id) === current) ? current : "";
+  };
+
   if (select) {
     const current = select.value;
-    const leagues = [...new Set(dataset.map((record) => Number(record.leagueId)).filter((id) => Number.isFinite(id) && id > 0))].sort(
-      (a, b) => a - b
-    );
+    const leagues = unique(dataset.map(leagueOf));
     select.innerHTML = `<option value="">Todas las competiciones</option>${leagues
-      .map((id) => `<option value="${id}">${esc(window.AXIOM_LEAGUES?.leagueLabel?.(id) ?? `Liga ${id}`)}</option>`)
+      .map((id) => `<option value="${id}">${esc(leagueName(id))}</option>`)
       .join("")}`;
     select.value = leagues.some((id) => String(id) === current) ? current : "";
+    // La temporada depende de la competición elegida: no se ofrecen combinaciones vacías.
+    const scoped = select.value ? dataset.filter((record) => String(leagueOf(record)) === select.value) : dataset;
+    fillSeasons(scoped);
+  } else {
+    fillSeasons(dataset);
   }
 
   const date = $("#report-date");
@@ -1345,9 +1377,16 @@ function traceabilityBlock(report) {
   const manifest = trace.manifest
     ? `manifiesto <b>${esc(String(trace.manifest.id))}</b> · ${esc(String(trace.manifest.fixtures ?? "?"))} partidos · ${esc(String(trace.manifest.status ?? "?"))} · <code>${esc(String(trace.manifest.checksum ?? "sin checksum").slice(0, 19))}…</code>`
     : "sin manifiesto de importación";
+  const scope = report.scope ?? {};
+  const alcance = scope.applied
+    ? `<span class="tag neutral">filtro: ${esc(
+        [scope.leagueId ? `liga ${scope.leagueId}` : null, scope.season ? `temporada ${scope.season}` : null].filter(Boolean).join(" · ")
+      )} · ${esc(String(scope.removed))} descartados</span>`
+    : `<span class="tag ${scope.leagues?.length > 1 || scope.seasons?.length > 1 ? "warning" : "neutral"}">${esc(scopeLabel(report))}</span>`;
   return `<div class="report-trace">
       <span class="tag neutral">${esc(trace.modeLabel)}</span>
       <span class="tag ${trace.records.test > 0 ? "warning" : "neutral"}">usados ${esc(String(trace.records.used))} · excluidos ${esc(String(trace.records.excluded))}</span>
+      ${alcance}
       <p class="subtle tiny">Procedencia declarada: ${esc(report.provenance.label)}. Registros considerados ${esc(String(trace.records.considered))} (reales ${esc(String(trace.records.real))}, prueba ${esc(String(trace.records.test))}). ${manifest}.</p>
     </div>`;
 }
@@ -1399,7 +1438,7 @@ function renderMatchReport(report) {
   const notes = report.notes.length
     ? `<ul class="report-notes">${report.notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul>`
     : "";
-  const competition = report.leagueId ? window.AXIOM_LEAGUES?.leagueLabel?.(report.leagueId) ?? `Liga ${report.leagueId}` : "Todas las competiciones";
+  const competition = scopeLabel(report);
   const h2h = report.headToHead;
   const reference = report.reference ?? { utcLabel: report.referenceDate, zoneLabel: null };
   const referenceLabel = reference.zoneLabel ? `${reference.zoneLabel} · ${reference.utcLabel}` : reference.utcLabel;
@@ -1536,6 +1575,8 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
       kickoff,
       timeZone,
       leagueId: $("#report-competition")?.value || null,
+      season: $("#report-season")?.value || null,
+      leagueLabel: leagueName,
       cardSettlement: $("#report-settlement")?.value || "STANDARD",
       manifests: window.AXIOM_IMPORT_STATE?.manifests || []
     });

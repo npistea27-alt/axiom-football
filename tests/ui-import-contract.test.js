@@ -189,6 +189,16 @@ test("el informe ofrece copia con trazabilidad y el shell precarga el exportador
   assert.match(html, /reportToMarkdown/, "index.html debe exponer el exportador");
 });
 
+test("la interfaz, el Markdown y el Historial comparten la etiqueta de alcance", () => {
+  assert.match(html, /import \{ reportScopeLabel, reportToMarkdown \} from "\.\/engine\/report-export\.js"/);
+  assert.match(html, /window\.AXIOM_REPORT_EXPORT = \{ reportScopeLabel, reportToMarkdown \}/);
+  assert.match(app, /exportApi\.reportScopeLabel\(report, \{ leagueLabel: leagueName \}\)/);
+  assert.match(app, /competition: lastMatchReport\.competition/, "el registro guarda la misma etiqueta");
+  assert.doesNotMatch(app, /"Todas las competiciones";/, "la interfaz no puede inventar el alcance");
+  assert.match(html, /id="report-season"/, "el formulario declara la temporada");
+  assert.match(app, /season: \$\("#report-season"\)\?\.value \|\| null/);
+});
+
 test("el informe se puede guardar y aparece en el Historial", () => {
   assert.match(app, /data-report-action="save"/);
   assert.match(html, /id="report-log-list"/);
@@ -202,5 +212,9 @@ test("el informe se puede guardar y aparece en el Historial", () => {
 
 test("el service worker precarga el registro de informes", () => {
   assert.match(sw, /\.\/engine\/report-log\.js/);
-  assert.match(sw, /axiom-football-shell-v20/);
+  // La versión debe subir cuando cambia el shell; si no, una PWA instalada
+  // sigue sirviendo el HTML y el CSS antiguos (visto con el selector de temporada).
+  const version = sw.match(/const CACHE = "axiom-football-shell-v(\d+)"/);
+  assert.ok(version, "el service worker declara una versión de caché numérica");
+  assert.ok(Number(version[1]) >= 21, `caché del shell al día (actual v${version[1]})`);
 });

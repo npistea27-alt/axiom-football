@@ -1,4 +1,4 @@
-const CACHE = "axiom-football-shell-v20";
+const CACHE = "axiom-football-shell-v21";
 const CORE = [
   "./",
   "./index.html",

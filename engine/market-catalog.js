@@ -754,10 +754,41 @@ function playersFamily({ records, homeTeamId, awayTeamId, lines }) {
  * Evalúa todas las familias disponibles para un partido.
  * `odds` permite adjuntar cuotas reales introducidas por el usuario.
  */
+/**
+ * Restringe el conjunto a una competición y/o temporada antes de evaluar.
+ * Se aplica una sola vez: todas las familias deben ver la misma muestra, si no
+ * los corners de una liga se mezclarían con los goles de otra.
+ */
+export function filterByScope(dataset, { leagueId = null, season = null } = {}) {
+  const list = Array.isArray(dataset) ? dataset : [];
+  const league = Number.isFinite(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null;
+  const seasonId = Number.isFinite(Number(season)) && Number(season) > 0 ? Number(season) : null;
+  const leaguesOf = (records) =>
+    [...new Set(records.map((record) => Number(record?.leagueId)).filter((id) => Number.isFinite(id) && id > 0))].sort((a, b) => a - b);
+  const seasonsOf = (records) =>
+    [...new Set(records.map((record) => Number(record?.season)).filter((id) => Number.isFinite(id) && id > 0))].sort((a, b) => a - b);
+
+  const records = list.filter(
+    (record) =>
+      (league === null || Number(record?.leagueId) === league) && (seasonId === null || Number(record?.season) === seasonId)
+  );
+
+  return {
+    records,
+    applied: league !== null || seasonId !== null,
+    leagueId: league,
+    season: seasonId,
+    removed: list.length - records.length,
+    available: { leagues: leaguesOf(list), seasons: seasonsOf(list) },
+    kept: { leagues: leaguesOf(records), seasons: seasonsOf(records) }
+  };
+}
+
 export function evaluateMarkets({
   homeTeamId,
   awayTeamId,
   leagueId = null,
+  season = null,
   referenceDate,
   dataset = [],
   lines = {},
@@ -772,8 +803,11 @@ export function evaluateMarkets({
   const mode = includeSynthetic ? PROVENANCE_MODES.TEST : PROVENANCE_MODES.REAL;
   const mixed = split.real.length > 0 && split.nonReal > 0;
   const blocked = mixed && !includeSynthetic && mixedPolicy === MIXED_POLICY.BLOCK;
-  const scoped = includeSynthetic ? (Array.isArray(dataset) ? dataset : []) : split.real;
+  const byProvenance = includeSynthetic ? (Array.isArray(dataset) ? dataset : []) : split.real;
   const reason = blocked ? mixedReason(split.nonReal, split.real.length) : null;
+
+  const scope = filterByScope(byProvenance, { leagueId, season });
+  const scoped = scope.records;
 
   const records = before(scoped, referenceDate);
 
@@ -811,6 +845,7 @@ export function evaluateMarkets({
         unlabelled: split.unlabelled.length
       }
     },
+    scope,
     families,
     summary: { available: 0, total: 0, insufficient: 0 }
   };

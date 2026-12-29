@@ -79,7 +79,14 @@
   «Copiar informe» (`data-report-action="copy"`) usa el portapapeles y, si no
   está disponible, descarga `axiom-informe-<fecha>.md`.
 - Añadir un módulo nuevo obliga a incluirlo en `CORE` de `sw.js` y a subir
-  `CACHE`; `tests/ui-import-contract.test.js` lo verifica.
+  `CACHE`; `tests/ui-import-contract.test.js` lo verifica. Lo mismo vale para
+  cualquier cambio en `index.html`, `app.js` o `styles.css`: si `CACHE` no
+  sube, una PWA ya instalada sigue sirviendo el shell anterior y la interfaz
+  se comporta como el código viejo aunque el motor ya esté actualizado.
+- `window.AXIOM_REPORT_EXPORT` debe exponer `reportScopeLabel` junto a
+  `reportToMarkdown`: la cabecera, el Markdown y el Historial usan la misma
+  etiqueta de alcance. Si falta, `app.js` cae en su etiqueta local y pierde la
+  temporada.
 
 ## Registro de informes (seguimiento local)
 

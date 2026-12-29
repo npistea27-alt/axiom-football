@@ -4,6 +4,34 @@
  * manifiesto) junto a las probabilidades.
  */
 
+const defaultLeagueLabel = (id) => `Liga ${id}`;
+
+/**
+ * Etiqueta única de alcance: la usan la interfaz, el Markdown y el registro de
+ * seguimiento. Nunca dice «todas» si la muestra es de una sola competición.
+ */
+export function reportScopeLabel(report, { leagueLabel = defaultLeagueLabel } = {}) {
+  if (!report) return "Sin alcance";
+  const scope = report.scope ?? {};
+  const leagues = Array.isArray(scope.leagues) ? scope.leagues : [];
+  const seasons = Array.isArray(scope.seasons) ? scope.seasons : [];
+  const selected = report.leagueId ?? scope.leagueId ?? null;
+
+  let competition;
+  if (selected) competition = leagueLabel(selected);
+  else if (leagues.length === 1) competition = leagueLabel(leagues[0]);
+  else if (leagues.length > 1) competition = `${leagues.length} competiciones: ${leagues.map((id) => leagueLabel(id)).join(" · ")}`;
+  else competition = "Competición sin identificar";
+
+  const season = report.season ?? scope.season ?? null;
+  let seasonLabel = null;
+  if (season) seasonLabel = `temporada ${season}`;
+  else if (seasons.length === 1) seasonLabel = `temporada ${seasons[0]}`;
+  else if (seasons.length > 1) seasonLabel = `${seasons.length} temporadas: ${seasons.join(" · ")}`;
+
+  return seasonLabel ? `${competition} · ${seasonLabel}` : competition;
+}
+
 function pct(value) {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 }
@@ -31,7 +59,7 @@ export function reportToMarkdown(report, { generatedAt = new Date().toISOString(
   lines.push(`# AXIOM · ${report.teams.home.name} vs ${report.teams.away.name}`);
   lines.push("");
   lines.push(`- Generado: ${generatedAt}`);
-  lines.push(`- Competición: ${competition ?? (report.leagueId ? `Liga ${report.leagueId}` : "todas")}`);
+  lines.push(`- Competición: ${competition ?? reportScopeLabel(report)}`);
   const reference = report.reference ?? {};
   lines.push(`- Kickoff: ${reference.zoneLabel ? `${reference.zoneLabel} · ` : ""}${reference.utcLabel ?? report.referenceDate}`);
   lines.push(`- Modelo: ${report.status ?? "NO_VALIDADO"} · Modo: ${trace.modeLabel ?? "sin etiqueta"}`);
