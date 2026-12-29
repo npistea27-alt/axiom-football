@@ -307,6 +307,45 @@ function renderCoverage(fixtures) {
   });
 }
 
+function countAnalyzableFixtures(fixtures) {
+  const history = window.AXIOM_HISTORY;
+  const engine = window.AXIOM_ANALYTICS;
+  if (!history || typeof history.getMatchHistoryInputs !== "function" || !engine) return null;
+
+  const minSample = Number(engine.MIN_SAMPLE_MATCHES) || 8;
+  const dataset = readHistoricalDataset();
+  return (Array.isArray(fixtures) ? fixtures : []).filter((fixture) => {
+    const inputs = history.getMatchHistoryInputs(dataset, {
+      homeTeamId: fixture.home?.id ?? null,
+      awayTeamId: fixture.away?.id ?? null,
+      leagueId: fixture.leagueId ?? null,
+      referenceDate: fixture.date || new Date().toISOString(),
+      limit: minSample
+    });
+    return inputs.homeMatches.length >= minSample && inputs.awayMatches.length >= minSample;
+  }).length;
+}
+
+function setMetric(selector, value) {
+  const el = $(selector);
+  if (el) el.textContent = String(value);
+}
+
+function updateDashboardMetrics(fixtures = allFixtures) {
+  if (!API_BASE) return;
+
+  const list = Array.isArray(fixtures) ? fixtures : [];
+  const analyzable = countAnalyzableFixtures(list);
+  const pendingReview = list.filter((fixture) => {
+    const status = fixture.status || "NS";
+    return status === "NS" || status === "TBD";
+  }).length;
+
+  setMetric("#m-analyses", analyzable === null ? "—" : analyzable);
+  setMetric("#m-pending", pendingReview);
+  setMetric("#m-approved", 0);
+}
+
 function renderRadar(fixtures, meta) {
   const tag = $("#radar-tag");
   const body = $("#radar-body");
@@ -532,6 +571,7 @@ async function loadData(isManual = false) {
     );
 
     renderCoverage(allFixtures);
+    updateDashboardMetrics(allFixtures);
     renderRadar(allFixtures, lastFixturesMeta);
     filterFixtures();
     updateSystemCard(health, lastFixturesMeta, null);
@@ -808,6 +848,7 @@ $("#historical-import-form")?.addEventListener("submit", async (event) => {
     if (!saveHistoricalDataset(next)) return;
     $("#historical-import-form").reset();
     renderSystemQualityPanel();
+    updateDashboardMetrics();
     setHistoricalImportStatus(`Importados ${result.summary.realCount} registros válidos. Total almacenado en este navegador: ${next.length}. Verifica la procedencia del archivo.`, "ok");
   } catch (error) { setHistoricalImportStatus(error?.message || "No se pudo leer el archivo.", "error"); }
 });
@@ -815,6 +856,7 @@ $("#historical-clear-btn")?.addEventListener("click", () => {
   if (!confirm("¿Eliminar todos los históricos guardados en este dispositivo?")) return;
   localStorage.removeItem(HISTORICAL_KEY);
   renderSystemQualityPanel();
+  updateDashboardMetrics();
   setHistoricalImportStatus("Históricos locales eliminados.");
 });
 
@@ -829,6 +871,11 @@ if (fixturesListEl) {
   });
 }
 
-window.addEventListener("axiom:analytics-ready", renderSystemQualityPanel);
-window.addEventListener("axiom:history-ready", renderSystemQualityPanel);
-renderSystemQualityPanel();
+function refreshDerivedPanels() {
+  renderSystemQualityPanel();
+  updateDashboardMetrics();
+}
+
+window.addEventListener("axiom:analytics-ready", refreshDerivedPanels);
+window.addEventListener("axiom:history-ready", refreshDerivedPanels);
+refreshDerivedPanels();
