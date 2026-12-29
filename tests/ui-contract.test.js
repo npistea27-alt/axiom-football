@@ -76,6 +76,27 @@ test("el panel de métricas delega en un módulo puro y probado", () => {
   assert.ok(existsSync(join(ROOT, "tests/dashboard-metrics.test.js")));
 });
 
+test("el comparador manual de cuotas está conectado al motor", () => {
+  assert.match(html, /id="odds-input"/);
+  assert.match(html, /id="odds-compare-btn"/);
+  assert.match(html, /id="odds-output"/);
+  assert.match(html, /import\s*\{\s*compareOdds,\s*parseOddsLines\s*\}\s*from\s*"\.\/engine\/odds-comparison\.js"/);
+  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*compareOdds/);
+  assert.match(app, /analytics\.compareOdds\(/);
+  assert.match(app, /analytics\.parseOddsLines\(/);
+  assert.match(sw, /"\.\/engine\/odds-comparison\.js"/);
+  assert.ok(existsSync(join(ROOT, "tests/odds-comparison.test.js")));
+});
+
+test("el análisis de partidos ajusta por fuerza del rival", () => {
+  assert.match(html, /import\s*\{\s*attachOpponentStrength,\s*computeTeamRatings\s*\}\s*from\s*"\.\/engine\/team-strength\.js"/);
+  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*computeTeamRatings/);
+  assert.match(app, /analytics\.computeTeamRatings\(/);
+  assert.match(app, /analytics\.attachOpponentStrength\(/);
+  assert.match(sw, /"\.\/engine\/team-strength\.js"/);
+  assert.ok(existsSync(join(ROOT, "tests/team-strength.test.js")));
+});
+
 test("la hoja de estilos define el token de superficie y áreas seguras", () => {
   assert.match(styles, /--surface\s*:\s*var\(--panel\)/);
   assert.ok(styles.includes("safe-area-inset-bottom"));

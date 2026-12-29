@@ -129,6 +129,13 @@
             <div class="form-actions wide"><button class="primary-btn" type="submit">Evaluar mercados <span>→</span></button></div>
           </form><div id="market-analysis-result" aria-live="polite"></div>
         </section>
+        <section class="panel manual-analysis-panel" aria-labelledby="odds-compare-title">
+          <div class="panel-head"><div><div class="eyebrow">COMPARADOR MANUAL</div><h3 id="odds-compare-title">Cuotas por casa</h3></div><span class="tag warning">SIN FUENTE AUTOMÁTICA</span></div>
+          <p class="subtle">Escribe una casa por línea con sus tres cuotas (1 X 2). AXIOM no inventa cuotas ni consulta casas: solo valida, calcula margen, mejor precio, consenso y valor esperado frente a tu último análisis.</p>
+          <label class="wide">Cuotas (una casa por línea)<textarea id="odds-input" rows="4" maxlength="800" placeholder="Pinnacle 2.10 3.40 3.60&#10;Bet365 2.05 3.50 3.70"></textarea></label>
+          <div class="form-actions wide"><button class="primary-btn" type="button" id="odds-compare-btn">Comparar cuotas <span>→</span></button></div>
+          <div id="odds-output" aria-live="polite"></div>
+        </section>
         <div class="notice"><span>⚑</span><div><b>Regla de abstención</b><p>Un mercado sin estadísticas específicas, cuota verificable o contexto suficiente no se fuerza: se marca como no evaluable o revisión pendiente.</p></div></div>
       </section>
 
@@ -222,7 +229,9 @@
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
     import { MIN_SAMPLE_MATCHES } from "./engine/dixon-coles.js";
     import { summarizeDashboardMetrics } from "./engine/dashboard-metrics.js";
-    window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics };
+    import { compareOdds, parseOddsLines } from "./engine/odds-comparison.js";
+    import { attachOpponentStrength, computeTeamRatings } from "./engine/team-strength.js";
+    window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics, parseOddsLines, compareOdds, computeTeamRatings, attachOpponentStrength };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));
