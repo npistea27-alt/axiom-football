@@ -60,6 +60,22 @@ test("los recursos precargados por el service worker existen", () => {
   assert.deepEqual(missing, []);
 });
 
+test("la navegación usa pushState y responde a popstate", () => {
+  assert.match(app, /if \(historyMode === "push"\) history\.pushState\(null, "", `#\$\{name\}`\)/);
+  assert.match(app, /else if \(historyMode === "replace"\) history\.replaceState\(null, "", `#\$\{name\}`\)/);
+  assert.match(app, /addEventListener\("popstate"/);
+  assert.match(app, /addEventListener\("hashchange"/);
+  assert.match(app, /showView\(b\.dataset\.view\)/, "el clic del usuario debe apilar historial");
+});
+
+test("el panel de métricas delega en un módulo puro y probado", () => {
+  assert.match(html, /import\s*\{\s*summarizeDashboardMetrics\s*\}\s*from\s*"\.\/engine\/dashboard-metrics\.js"/);
+  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*summarizeDashboardMetrics/);
+  assert.match(app, /engine\.summarizeDashboardMetrics\(/);
+  assert.match(sw, /"\.\/engine\/dashboard-metrics\.js"/);
+  assert.ok(existsSync(join(ROOT, "tests/dashboard-metrics.test.js")));
+});
+
 test("la hoja de estilos define el token de superficie y áreas seguras", () => {
   assert.match(styles, /--surface\s*:\s*var\(--panel\)/);
   assert.ok(styles.includes("safe-area-inset-bottom"));
