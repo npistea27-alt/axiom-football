@@ -91,6 +91,18 @@
         </div>
         <div id="fixtures-list" class="empty-state large"><div class="empty-icon">◷</div><h3>Esperando calendario verificado</h3><p>Cuando la fuente deportiva esté conectada, aquí aparecerán los partidos de las próximas 24 horas, agrupados por competición y hora de Colombia.</p><button class="secondary-btn" data-go="sistema">Ver estado de conexión</button></div>
         <section id="match-analysis-container" class="match-analysis-container" aria-live="polite"></section>
+        <section class="panel manual-analysis-panel" aria-labelledby="manual-analysis-title">
+          <div class="panel-head"><div><div class="eyebrow">ANÁLISIS MANUAL AXIOM</div><h3 id="manual-analysis-title">Analizar cualquier partido</h3></div><span class="tag warning">MODELO EXPERIMENTAL</span></div>
+          <p class="subtle">Introduce los promedios reales recientes de cada equipo (ideal: últimos 5 partidos, misma competición). El motor calcula goles esperados y probabilidades con Poisson. No inventa resultados históricos ni cuotas.</p>
+          <form id="manual-analysis-form" class="form-grid">
+            <label>Equipo local<input name="home" required maxlength="60" placeholder="Ej. Arsenal"></label><label>Equipo visitante<input name="away" required maxlength="60" placeholder="Ej. Chelsea"></label>
+            <label>Local: goles marcados / partido<input name="homeFor" type="number" min="0" max="8" step="0.01" required placeholder="1.80"></label><label>Local: goles recibidos / partido<input name="homeAgainst" type="number" min="0" max="8" step="0.01" required placeholder="0.90"></label>
+            <label>Visitante: goles marcados / partido<input name="awayFor" type="number" min="0" max="8" step="0.01" required placeholder="1.40"></label><label>Visitante: goles recibidos / partido<input name="awayAgainst" type="number" min="0" max="8" step="0.01" required placeholder="1.30"></label>
+            <label>Partidos usados por equipo<input name="sample" type="number" min="1" max="30" step="1" value="5" required></label><label>Competición (opcional)<input name="league" maxlength="60" placeholder="Ej. Premier League"></label>
+            <div class="form-actions wide"><button class="primary-btn" type="submit">Calcular análisis <span>→</span></button></div>
+          </form><div id="manual-analysis-result" aria-live="polite"></div>
+        </section>
+
       </section>
 
       <section class="view" id="view-mercados">

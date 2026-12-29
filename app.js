@@ -583,6 +583,19 @@ else showView("inicio");
 renderHistory();
 loadData(false);
 
+function poissonProb(lambda, goals) { let p=Math.exp(-lambda); for(let i=1;i<=goals;i++) p*=lambda/i; return p; }
+function runManualAnalysis(v) {
+ const home=v.home.trim(),away=v.away.trim(),hf=Number(v.homeFor),ha=Number(v.homeAgainst),af=Number(v.awayFor),aa=Number(v.awayAgainst),sample=Number(v.sample);
+ if(!home||!away||normalizeText(home)===normalizeText(away)||[hf,ha,af,aa,sample].some(n=>!Number.isFinite(n))||[hf,ha,af,aa].some(n=>n<0||n>8)||sample<1||sample>30) throw new Error("Revisa nombres, promedios (0–8) y muestra (1–30). Los equipos deben ser distintos.");
+ const rel=sample/(sample+5),lh=Math.max(.15,Math.min(4.5,(rel*((hf+aa)/2)+(1-rel)*1.35)*1.06)),la=Math.max(.15,Math.min(4.5,(rel*((af+ha)/2)+(1-rel)*1.10)*.94));
+ const hp=Array.from({length:9},(_,g)=>poissonProb(lh,g)),ap=Array.from({length:9},(_,g)=>poissonProb(la,g)); let pH=0,pD=0,pA=0,pO=0,pB=0,top=[];
+ for(let i=0;i<9;i++)for(let j=0;j<9;j++){const p=hp[i]*ap[j];if(i>j)pH+=p;else if(i===j)pD+=p;else pA+=p;if(i+j>=3)pO+=p;if(i>0&&j>0)pB+=p;top.push({score:i+"-"+j,p});}
+ top.sort((x,y)=>y.p-x.p);const best=[["Victoria local",pH],["Empate",pD],["Victoria visitante",pA]].sort((x,y)=>y[1]-x[1])[0];return {home,away,league:v.league.trim(),sample,lh,la,pH,pD,pA,pO,pB,top:top.slice(0,3),best,pct:n=>(n*100).toFixed(1)+"%"};
+}
+$("#manual-analysis-form")?.addEventListener("submit",e=>{e.preventDefault();const el=$("#manual-analysis-result");try{const r=runManualAnalysis(Object.fromEntries(new FormData(e.currentTarget).entries()));const rows=[["1 · "+r.home,r.pH],["X · Empate",r.pD],["2 · "+r.away,r.pA]];
+el.innerHTML='<article class="manual-result-card"><div class="panel-head"><div><div class="eyebrow">PROYECCIÓN ESTADÍSTICA</div><h3>'+esc(r.home)+' vs '+esc(r.away)+'</h3><small>'+esc(r.league||"Competición no especificada")+' · '+r.sample+' partidos por equipo</small></div><span class="tag warning">NO VALIDADO</span></div><div class="manual-xg-grid"><div><small>Goles esperados local</small><b>'+r.lh.toFixed(2)+'</b></div><div><small>Goles esperados visitante</small><b>'+r.la.toFixed(2)+'</b></div></div><h4>Probabilidades 1X2</h4><div class="manual-prob-list">'+rows.map(x=>'<div><span>'+esc(x[0])+'</span><b>'+r.pct(x[1])+'</b></div>').join("")+'</div><h4>Mercados de goles</h4><div class="manual-prob-list"><div><span>Más de 2.5 goles</span><b>'+r.pct(r.pO)+'</b></div><div><span>Ambos marcan</span><b>'+r.pct(r.pB)+'</b></div></div><h4>Marcadores más probables</h4><p>'+r.top.map(x=>'<b>'+x.score+'</b> ('+r.pct(x.p)+')').join(" · ")+'</p><div class="notice"><span>ⓘ</span><div><b>Lectura AXIOM: '+esc(r.best[0])+' es el resultado más probable ('+r.pct(r.best[1])+').</b><p>Poisson con ajuste de localía y regresión a promedios base (1.35 goles local / 1.10 visitante). Usa los promedios que introdujiste; no se verifican automáticamente. Sin cuotas reales, alineaciones ni validación histórica: no es recomendación de apuesta.</p></div></div></article>';
+}catch(err){el.innerHTML='<p class="bet-feedback error">'+esc(err.message)+'</p>';}});
+
 function renderSelectedMatchAnalysis(fixture) {
   const container = $("#match-analysis-container");
   if (!container || !fixture) return;
