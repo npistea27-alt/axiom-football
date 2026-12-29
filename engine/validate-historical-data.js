@@ -10,6 +10,24 @@ export const FINISHED_STATUSES = new Set(["FT", "AET", "PEN"]);
 
 export const SUPPORTED_LEAGUES = new Set([2, 39, 140, 135, 78, 239, 61, 13, 11]);
 
+/** Tope de cordura: un partido con más goles que esto es un dato corrupto. */
+export const MAX_GOALS = 15;
+
+/** Tolerancia entre el kickoff y la ingesta (husos horarios y reprogramaciones). */
+const FUTURE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Ventana en la que puede caer un partido de una temporada: del 1 de julio del
+ * año anterior al 31 de julio del año siguiente. Cubre ligas europeas
+ * (agosto-mayo) y de año natural (enero-diciembre).
+ */
+export function seasonWindow(season) {
+  return {
+    startMs: Date.UTC(season - 1, 6, 1),
+    endMs: Date.UTC(season + 1, 6, 31, 23, 59, 59, 999)
+  };
+}
+
 export function validateHistoricalMatch(record) {
   const errors = [];
   if (!record || typeof record !== "object") {
@@ -35,6 +53,13 @@ export function validateHistoricalMatch(record) {
     errors.push("date inválida");
   }
 
+  if (Number.isInteger(season) && Number.isFinite(dateMs)) {
+    const window = seasonWindow(season);
+    if (dateMs < window.startMs || dateMs > window.endMs) {
+      errors.push("date fuera de la ventana de la temporada");
+    }
+  }
+
   const status = String(record.status || "").toUpperCase();
   if (!FINISHED_STATUSES.has(status)) {
     errors.push("status no finalizado");
@@ -54,16 +79,20 @@ export function validateHistoricalMatch(record) {
     errors.push("homeTeamId y awayTeamId son iguales");
   }
 
-  if (!Number.isInteger(record.homeGoals) || record.homeGoals < 0) {
+  if (!Number.isInteger(record.homeGoals) || record.homeGoals < 0 || record.homeGoals > MAX_GOALS) {
     errors.push("homeGoals inválido");
   }
-  if (!Number.isInteger(record.awayGoals) || record.awayGoals < 0) {
+  if (!Number.isInteger(record.awayGoals) || record.awayGoals < 0 || record.awayGoals > MAX_GOALS) {
     errors.push("awayGoals inválido");
   }
 
   const fetchedMs = record.fetchedAt ? new Date(record.fetchedAt).getTime() : NaN;
   if (!Number.isFinite(fetchedMs)) {
     errors.push("fetchedAt inválido");
+  }
+
+  if (Number.isFinite(fetchedMs) && Number.isFinite(dateMs) && dateMs > fetchedMs + FUTURE_TOLERANCE_MS) {
+    errors.push("date futura respecto a la ingesta");
   }
 
   const dataSource = record.dataSource;
@@ -74,14 +103,29 @@ export function validateHistoricalMatch(record) {
   return { valid: errors.length === 0, errors };
 }
 
+function matchKey(record) {
+  const day = new Date(record.date).toISOString().slice(0, 10);
+  return `${record.leagueId}:${record.season}:${record.homeTeamId}:${record.awayTeamId}:${day}`;
+}
+
+function teamDayKey(record, teamId) {
+  const day = new Date(record.date).toISOString().slice(0, 10);
+  return `${record.leagueId}:${teamId}:${day}`;
+}
+
 export function validateHistoricalDataset(records) {
   const list = Array.isArray(records) ? records : [];
   const seenIds = new Set();
+  const seenMatches = new Map();
+  const teamDays = new Map();
+  const teamNames = new Map();
 
   const real = [];
   const synthetic = [];
   const incomplete = [];
   const duplicates = [];
+  const duplicateMatches = [];
+  const teamConflicts = [];
   const coverage = {};
 
   for (const item of list) {
@@ -96,7 +140,47 @@ export function validateHistoricalDataset(records) {
       duplicates.push({ fixtureId: item.fixtureId, record: item });
       continue;
     }
+
+    const key = matchKey(item);
+    if (seenMatches.has(key)) {
+      duplicateMatches.push({ key, fixtureId: item.fixtureId, firstFixtureId: seenMatches.get(key), record: item });
+      continue;
+    }
+
+    const identityErrors = [];
+    for (const [teamId, name] of [
+      [item.homeTeamId, item.homeTeamName],
+      [item.awayTeamId, item.awayTeamName]
+    ]) {
+      if (teamId == null || !name) continue;
+      const teamKey = `${item.leagueId}:${teamId}`;
+      const known = teamNames.get(teamKey);
+      if (known && known !== name) {
+        teamConflicts.push({ teamId, leagueId: item.leagueId, names: [known, name], fixtureId: item.fixtureId });
+        identityErrors.push(`nombre inconsistente para el equipo ${teamId}`);
+      } else {
+        teamNames.set(teamKey, name);
+      }
+    }
+
+    for (const teamId of [item.homeTeamId, item.awayTeamId]) {
+      const key = teamDayKey(item, teamId);
+      const previous = teamDays.get(key);
+      if (previous) {
+        teamConflicts.push({ teamId, fixtureId: item.fixtureId, firstFixtureId: previous, reason: "dos partidos el mismo día" });
+        identityErrors.push(`el equipo ${teamId} juega dos veces el mismo día`);
+      } else {
+        teamDays.set(key, item.fixtureId);
+      }
+    }
+
+    if (identityErrors.length > 0) {
+      incomplete.push({ record: item, errors: identityErrors });
+      continue;
+    }
+
     seenIds.add(idKey);
+    seenMatches.set(key, item.fixtureId);
 
     if (item.dataSource === "REAL") {
       real.push(item);
@@ -124,6 +208,12 @@ export function validateHistoricalDataset(records) {
     synthetic,
     incomplete,
     duplicates,
-    coverage: Object.values(coverage)
+    coverage: Object.values(coverage),
+    integrity: {
+      duplicateMatches,
+      teamConflicts,
+      mixedSources: real.length > 0 && synthetic.length > 0,
+      ok: incomplete.length === 0 && duplicates.length === 0 && duplicateMatches.length === 0
+    }
   };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { predictMatchDixonColes } from "../engine/dixon-coles.js";
 import { attachOpponentStrength, computeTeamRatings } from "../engine/team-strength.js";
-import { createRandom, makeMatch } from "./helpers/dataset.js";
+import { createRandom, makeRealMatch as makeMatch } from "./helpers/dataset.js";
 
 const DAY = (n) => `2024-06-${String(n).padStart(2, "0")}T12:00:00.000Z`;
 const REFERENCE = "2024-07-01T00:00:00.000Z";

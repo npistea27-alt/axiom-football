@@ -7,7 +7,7 @@ import {
   validateHistoricalDataset,
   validateHistoricalMatch
 } from "../engine/validate-historical-data.js";
-import { makeMatch } from "./helpers/dataset.js";
+import { makeRealMatch as makeMatch } from "./helpers/dataset.js";
 
 const VALID_RECORD = makeMatch({
   id: 1001,
