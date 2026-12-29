@@ -39,6 +39,16 @@ MOTOR AVANZADO (FASE 2)
   API-Football y liquidacion de pronosticos (ROI y calibracion) disponibles
   como modulos del motor.
 
+INGESTA VERIFICABLE (FASE 3, ETAPAS E1-E3)
+- Controles de integridad: temporada, fecha, equipos, marcador, duplicados y
+  procedencia. Las sondas A-D de la auditoria quedan cubiertas por pruebas.
+- Manifiestos con checksum SHA-256 y verificacion de manipulacion.
+- Checkpoints persistentes (memoria, IndexedDB y archivos) y ledger diario de
+  solicitudes. La ingesta se reanuda sin repetir paginas.
+- CLI: node scripts/ingest-season.mjs --league 39 --season 2024 --dry-run
+  (sin red y sin clave). El modo real exige API_FOOTBALL_KEY y autorizacion.
+- Consumo de API durante E1-E3: cero solicitudes.
+
 PRUEBAS AUTOMÁTICAS
 - Requiere Node.js 20 o superior; no instala dependencias externas.
 - npm test         ejecuta la suite (motor, métricas, proxy y contratos de UI).

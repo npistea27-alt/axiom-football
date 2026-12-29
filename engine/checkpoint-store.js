@@ -21,7 +21,7 @@ export function sanitizeKey(key) {
 }
 
 export function createMemoryCheckpointStore({ initial = {} } = {}) {
-  const data = new Map(Object.entries(initial));
+  const data = new Map(Object.entries(initial).map(([key, value]) => [sanitizeKey(key), JSON.stringify(value)]));
   return {
     kind: "memory",
     async load(key) {
