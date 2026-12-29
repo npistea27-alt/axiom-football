@@ -13,11 +13,12 @@ function odds(value) {
 }
 
 function teamLine(team) {
-  if (!team) return "| — | — | — | — |";
+  if (!team) return "| — | — | — | — | — |";
   const played = team.played ?? team.matches ?? 0;
   const record = `${team.wins ?? 0}-${team.draws ?? 0}-${team.losses ?? 0}`;
   const goals = `${Number(team.goalsFor ?? 0).toFixed(2)} / ${Number(team.goalsAgainst ?? 0).toFixed(2)}`;
-  return `| ${team.name} | ${played} | ${record} | ${goals} |`;
+  const leagues = Array.isArray(team.competitions) && team.competitions.length > 0 ? team.competitions.join(", ") : "—";
+  return `| ${team.name} | ${played} | ${record} | ${goals} | ${leagues} |`;
 }
 
 export function reportToMarkdown(report, { generatedAt = new Date().toISOString(), competition = null } = {}) {
@@ -47,8 +48,8 @@ export function reportToMarkdown(report, { generatedAt = new Date().toISOString(
 
   lines.push("## Muestra");
   lines.push("");
-  lines.push("| Equipo | Partidos | V-E-D | GF / GC |");
-  lines.push("| --- | --- | --- | --- |");
+  lines.push("| Equipo | Partidos | V-E-D | GF / GC | Ligas de la muestra |");
+  lines.push("| --- | --- | --- | --- | --- |");
   lines.push(teamLine(report.teams.home));
   lines.push(teamLine(report.teams.away));
   lines.push("");

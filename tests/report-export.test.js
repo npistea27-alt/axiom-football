@@ -70,3 +70,10 @@ test("las familias sin datos se listan aparte", async () => {
   const markdown = reportToMarkdown(report, { generatedAt: NOW });
   assert.match(markdown, /Familias sin datos suficientes: Corners, Tarjetas/);
 });
+
+test("la muestra declara las ligas que la alimentan", async () => {
+  const report = await buildReport();
+  const markdown = reportToMarkdown(report, { generatedAt: "2026-12-29T10:00:00.000Z" });
+  assert.match(markdown, /Ligas de la muestra/);
+  assert.match(markdown, /\| [^|]+ \| \d+ \| \d+-\d+-\d+ \| [\d.]+ \/ [\d.]+ \| 39 \|/);
+});

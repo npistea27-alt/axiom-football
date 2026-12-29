@@ -1312,6 +1312,9 @@ function reportTeamCard(team, role) {
     : '<span class="subtle tiny">Sin partidos jugados</span>';
   const average = (value) => (Number.isFinite(value) ? value.toFixed(2) : "—");
   const split = team.venueSplit;
+  const leagues = Array.isArray(team.competitions) && team.competitions.length > 1
+    ? `<p class="report-split">Muestra de ${team.competitions.length} competiciones: ${team.competitions.map((id) => esc(leagueName(id))).join(" · ")}</p>`
+    : "";
   return `<article class="report-team-card">
     <div class="report-team-head"><b>${esc(team.name)}</b><span class="tag neutral">${role}</span></div>
     <div class="report-team-metrics">
@@ -1321,6 +1324,7 @@ function reportTeamCard(team, role) {
     </div>
     <p class="report-split">En casa: ${split.home.matches} partidos, GF ${average(split.home.goalsFor)} · GC ${average(split.home.goalsAgainst)}</p>
     <p class="report-split">Fuera: ${split.away.matches} partidos, GF ${average(split.away.goalsFor)} · GC ${average(split.away.goalsAgainst)}</p>
+    ${leagues}
     <div class="report-form">${form}</div>
   </article>`;
 }
