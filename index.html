@@ -181,11 +181,8 @@
   </div>
   <script type="module">
     import { analyzeMatch } from "./engine/match-analysis.js";
-    import { loadPublicHistory, getPublicTeamMatches } from "./engine/public-history.js";
     import { renderMatchAnalysisCard, renderModelQualityPanel } from "./pwa-analytics.js";
     window.AXIOM_ANALYTICS = { analyzeMatch, renderMatchAnalysisCard, renderModelQualityPanel };
-    window.AXIOM_HISTORY = { loadPublicHistory, getPublicTeamMatches, records: [] };
-    loadPublicHistory().then(result => { window.AXIOM_HISTORY.records = result.records; window.dispatchEvent(new CustomEvent("axiom:history-ready", { detail: { count: result.records.length } })); }).catch(() => {});
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
   </script>
   <script src="config.js"></script>

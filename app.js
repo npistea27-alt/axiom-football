@@ -686,11 +686,6 @@ if (fixturesListEl) {
   });
 }
 
-window.addEventListener("axiom:history-ready", () => {
-  const count = window.AXIOM_HISTORY?.records?.length || 0;
-  if (count) setInicioNotice("Históricos reales conectados", count + " resultados finalizados 2026/27 cargados para Premier League, LaLiga, Serie A y Bundesliga.");
-});
-
 window.addEventListener("axiom:analytics-ready", () => {
   renderSystemQualityPanel();
 });
