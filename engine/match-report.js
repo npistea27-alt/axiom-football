@@ -4,7 +4,8 @@
  * `evaluateMarkets` para no duplicar motores ni mezclar familias.
  */
 
-import { evaluateMarkets } from "./market-catalog.js";
+import { MIXED_POLICY, PROVENANCE_MODES, evaluateMarkets } from "./market-catalog.js";
+import { describeInstant } from "./time-zone.js";
 
 export const MODEL_STATUS = "NO_VALIDADO";
 
@@ -20,6 +21,11 @@ export const DATA_ORIGIN_LABELS = Object.freeze({
   SYNTHETIC_TEST_FIXTURE: "Datos de prueba (no reales)",
   MIXED: "Datos reales y de prueba mezclados",
   NONE: "Sin datos"
+});
+
+export const REPORT_MODES = Object.freeze({
+  REAL: PROVENANCE_MODES.REAL,
+  TEST: PROVENANCE_MODES.TEST
 });
 
 export const IMPORT_HINTS = Object.freeze({
@@ -165,30 +171,42 @@ export function buildMatchReport({
   dataset = [],
   homeTeamId,
   awayTeamId,
-  referenceDate = new Date().toISOString(),
+  referenceDate = null,
+  kickoff = null,
+  timeZone = null,
   leagueId = null,
   cardSettlement = "STANDARD",
-  formSize = 5
+  formSize = 5,
+  includeSynthetic = false,
+  mixedPolicy = MIXED_POLICY.BLOCK,
+  manifests = []
 } = {}) {
-  const reference = new Date(referenceDate);
+  const requested = kickoff || referenceDate || new Date().toISOString();
+  const reference = new Date(requested);
   const referenceIso = Number.isFinite(reference.getTime()) ? reference.toISOString() : new Date().toISOString();
   const referenceMs = new Date(referenceIso).getTime();
+  const referenceLabel = timeZone ? describeInstant(referenceIso, timeZone) : null;
+
+  const isReal = (record) => sourceOf(record) === DATA_ORIGIN.REAL;
+  // Frontera estricta: un partido que empieza en la referencia no es histórico.
   const history = (Array.isArray(dataset) ? dataset : []).filter((record) => {
     const time = timeOf(record);
-    return time !== null && time <= referenceMs;
+    return time !== null && time < referenceMs;
   });
+  const scopedHistory = includeSynthetic ? history : history.filter(isReal);
 
   const isTeamId = (value) =>
     value !== null && value !== undefined && String(value).trim() !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
   const hasTeams = isTeamId(homeTeamId) && isTeamId(awayTeamId);
 
   const teamMatches = (teamId) =>
-    history.filter((record) => record.homeTeamId === teamId || record.awayTeamId === teamId);
+    scopedHistory.filter((record) => record.homeTeamId === teamId || record.awayTeamId === teamId);
 
   const homeMatches = isTeamId(homeTeamId) ? teamMatches(Number(homeTeamId)) : [];
   const awayMatches = isTeamId(awayTeamId) ? teamMatches(Number(awayTeamId)) : [];
   const scope = [...new Set([...homeMatches, ...awayMatches])];
-  const provenance = originOf(scope);
+  const excluded = history.length - scopedHistory.length;
+  const nonRealInHistory = history.filter((record) => !isReal(record)).length;
 
   const teamName = (teamId, fallback) => {
     for (const record of [...scope].reverse()) {
@@ -198,39 +216,84 @@ export function buildMatchReport({
     return fallback;
   };
 
+  const normalizedLeagueId = Number.isFinite(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null;
+  const teamIds = new Set(scope.flatMap((record) => [record.homeTeamId, record.awayTeamId]));
+
   let evaluation = null;
   if (hasTeams && scope.length > 0) {
     evaluation = evaluateMarkets({
       homeTeamId: Number(homeTeamId),
       awayTeamId: Number(awayTeamId),
-      leagueId: Number.isFinite(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null,
+      leagueId: normalizedLeagueId,
       referenceDate: referenceIso,
       dataset: history,
-      cardSettlement
+      cardSettlement,
+      includeSynthetic,
+      mixedPolicy
     });
   }
+
+  const blocked = Boolean(evaluation?.provenance?.blocked);
+  const mode = includeSynthetic ? REPORT_MODES.TEST : REPORT_MODES.REAL;
+  // La etiqueta describe el conjunto considerado; `usedOrigin` lo que alimentó la forma.
+  const provenance = {
+    ...originOf(history),
+    usedOrigin: originOf(scope).origin,
+    blocked,
+    reason: blocked ? evaluation.provenance.reason : null
+  };
 
   const notes = [];
   if (!hasTeams) notes.push("Selecciona equipo local y visitante para generar el informe.");
   if (scope.length === 0 && hasTeams) {
-    notes.push("No hay partidos de estos equipos en los históricos guardados: importa su historial para evaluar.");
+    notes.push(
+      nonRealInHistory > 0
+        ? `Los ${nonRealInHistory} registros de estos equipos no están marcados como REAL: el modo real no los usa. Importa su historial real para evaluar.`
+        : "No hay partidos de estos equipos anteriores al kickoff en los históricos guardados: importa su historial para evaluar."
+    );
   }
-  if (evaluation && provenance.origin !== DATA_ORIGIN.REAL) {
-    const result = evaluation.families.find((family) => family.id === "RESULT");
-    if (result && result.summary.available === 0) {
-      notes.push(
-        "1X2, goles y ambos marcan solo se evalúan con partidos marcados como REAL; los datos de prueba no alimentan el modelo de resultado."
-      );
-    }
+  if (blocked) {
+    notes.push(evaluation.provenance.reason);
+    notes.push(
+      "Con datos de prueba en el conjunto, el informe no publica probabilidades ni EV como recomendaciones reales. Excluye los registros sintéticos y vuelve a generar el informe."
+    );
   }
-  if (provenance.origin === DATA_ORIGIN.MIXED) {
-    notes.push("Hay datos reales y de prueba mezclados: el informe no distingue el origen de cada mercado.");
+  if (mode === REPORT_MODES.TEST) {
+    notes.push("Modo de pruebas: las probabilidades se calculan con datos sintéticos y no son recomendaciones.");
   }
+  if (excluded > 0 && !blocked) {
+    notes.push(`Se excluyeron ${excluded} registros no reales de la evaluación.`);
+  }
+
+  const manifest = pickManifest(manifests, normalizedLeagueId, teamIds);
+  const reference_ = {
+    iso: referenceIso,
+    zone: timeZone,
+    zoneLabel: referenceLabel?.zoneLabel ?? null,
+    utcLabel: referenceLabel?.utcLabel ?? referenceIso
+  };
+  const traceability = {
+    mode,
+    modeLabel: mode === REPORT_MODES.TEST ? "Pruebas (sintético)" : "Real declarado (no verificado)",
+    reference: reference_,
+    records: {
+      considered: history.length,
+      used: scopedHistory.length,
+      excluded,
+      real: history.length - nonRealInHistory,
+      test: nonRealInHistory,
+      evaluated: evaluation?.provenance?.records?.used ?? 0
+    },
+    manifest
+  };
 
   return {
     status: MODEL_STATUS,
     referenceDate: referenceIso,
-    leagueId: Number.isFinite(Number(leagueId)) && Number(leagueId) > 0 ? Number(leagueId) : null,
+    reference: reference_,
+    leagueId: normalizedLeagueId,
+    blocked,
+    mode,
     teams: {
       home: {
         id: Number.isFinite(Number(homeTeamId)) ? Number(homeTeamId) : null,
@@ -243,10 +306,33 @@ export function buildMatchReport({
         ...summarizeTeam(awayMatches, Number(awayTeamId), formSize)
       }
     },
-    headToHead: headToHead(history, Number(homeTeamId), Number(awayTeamId)),
+    headToHead: headToHead(scopedHistory, Number(homeTeamId), Number(awayTeamId)),
     provenance,
+    traceability,
     evaluation,
     families: evaluation ? familyAvailability(evaluation) : [],
     notes
+  };
+}
+
+/** Manifiesto de importación que cubre la liga del informe, si existe. */
+function pickManifest(manifests, leagueId, teamIds) {
+  const list = Array.isArray(manifests) ? manifests.filter(Boolean) : [];
+  if (list.length === 0) return null;
+  const byLeague = leagueId === null ? list : list.filter((manifest) => Number(manifest.leagueId) === leagueId);
+  const pool = byLeague.length > 0 ? byLeague : list;
+  const covering = pool.filter(
+    (manifest) => Array.isArray(manifest.teamIds) && manifest.teamIds.some((id) => teamIds.has(Number(id)))
+  );
+  const chosen = covering[0] ?? pool[0] ?? null;
+  if (!chosen) return null;
+  return {
+    id: chosen.id ?? `${chosen.leagueId}:${chosen.season}`,
+    leagueId: chosen.leagueId ?? null,
+    season: chosen.season ?? null,
+    status: chosen.status ?? null,
+    fixtures: Number.isFinite(Number(chosen.fixtures)) ? Number(chosen.fixtures) : null,
+    checksum: chosen.checksum ?? null,
+    createdAt: chosen.createdAt ?? null
   };
 }

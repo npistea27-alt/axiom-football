@@ -7,6 +7,7 @@
  */
 
 import { calibrationBins, expectedCalibrationError } from "./metrics.js";
+import { splitByProvenance } from "./market-catalog.js";
 import {
   MIN_MARKET_SAMPLE,
   fitCountDistribution,
@@ -80,7 +81,8 @@ export function validateFamily({
   line = null,
   minPrior = MIN_MARKET_SAMPLE,
   thresholds = FAMILY_VALIDATION_THRESHOLDS,
-  cardSettlement = null
+  cardSettlement = null,
+  includeSynthetic = false
 } = {}) {
   const config = FAMILY_FIELDS[family];
   if (!config) {
@@ -92,7 +94,9 @@ export function validateFamily({
   const extract = profile ? (stats, side) => settleCards(stats?.[side], profile) : null;
   const valueOf = extract || ((stats, side) => stats?.[side]?.[config.field]);
 
-  const matches = (Array.isArray(dataset) ? dataset : [])
+  const scoped = includeSynthetic ? (Array.isArray(dataset) ? dataset : []) : splitByProvenance(dataset).real;
+
+  const matches = scoped
     .filter((record) => {
       const h = valueOf(record?.stats, "home");
       const a = valueOf(record?.stats, "away");

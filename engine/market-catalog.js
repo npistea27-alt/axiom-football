@@ -35,6 +35,61 @@ export const MARKET_FAMILIES = Object.freeze([
   { id: "PLAYERS", label: "Jugadores" }
 ]);
 
+export const PROVENANCE_MODES = Object.freeze({
+  REAL: "REAL",
+  TEST: "TEST"
+});
+
+export const MIXED_POLICY = Object.freeze({
+  BLOCK: "BLOCK",
+  EXCLUDE: "EXCLUDE"
+});
+
+export const REAL_DECLARED_LABEL = "Datos reales declarados (no verificados)";
+export const TEST_MODE_LABEL = "Modo de pruebas: incluye datos sintéticos";
+export const MIXED_BLOCKED_LABEL = "Conjunto mixto bloqueado";
+
+function sourceOf(record) {
+  const value = record?.dataSource ?? record?.source ?? null;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+/**
+ * Separa por procedencia declarada. Un registro sin etiqueta no es real:
+ * cuenta como no real y nunca entra en el modo de análisis real.
+ */
+export function splitByProvenance(dataset) {
+  const list = Array.isArray(dataset) ? dataset : [];
+  const real = [];
+  const synthetic = [];
+  const unlabelled = [];
+  for (const record of list) {
+    const source = sourceOf(record);
+    if (source === "REAL") real.push(record);
+    else if (source) synthetic.push(record);
+    else unlabelled.push(record);
+  }
+  return { real, synthetic, unlabelled, total: list.length, nonReal: synthetic.length + unlabelled.length };
+}
+
+function mixedReason(nonReal, real) {
+  return `Conjunto mixto: ${nonReal} registros no reales junto a ${real} reales. Excluye los sintéticos (o impórtalos aparte) para publicar probabilidades.`;
+}
+
+function blockFamilies(families, reason) {
+  for (const family of families) {
+    family.markets = family.markets.map((market) => ({
+      ...market,
+      available: false,
+      probabilities: null,
+      reason,
+      blocked: true,
+      userOdds: null
+    }));
+    family.summary = { available: 0, total: family.markets.length, insufficient: family.markets.length };
+  }
+}
+
 export const DEFAULT_LINES = Object.freeze({
   cornersTotal: [8.5, 9, 9.5, 10.5],
   cornersTeam: [4.5, 5.5],
@@ -670,19 +725,30 @@ export function evaluateMarkets({
   dataset = [],
   lines = {},
   odds = null,
-  cardSettlement = "STANDARD"
+  cardSettlement = "STANDARD",
+  includeSynthetic = false,
+  mixedPolicy = MIXED_POLICY.BLOCK
 } = {}) {
   const mergedLines = { ...DEFAULT_LINES, ...lines };
-  const records = before(dataset, referenceDate);
   const settlementProfile = resolveCardSettlement(cardSettlement);
+  const split = splitByProvenance(dataset);
+  const mode = includeSynthetic ? PROVENANCE_MODES.TEST : PROVENANCE_MODES.REAL;
+  const mixed = split.real.length > 0 && split.nonReal > 0;
+  const blocked = mixed && !includeSynthetic && mixedPolicy === MIXED_POLICY.BLOCK;
+  const scoped = includeSynthetic ? (Array.isArray(dataset) ? dataset : []) : split.real;
+  const reason = blocked ? mixedReason(split.nonReal, split.real.length) : null;
+
+  const records = before(scoped, referenceDate);
 
   const families = [
-    resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate }),
-    cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
-    cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines, settlement: settlementProfile }),
-    shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
+    resultFamily({ dataset: scoped, homeTeamId, awayTeamId, leagueId, referenceDate }),
+    cornersFamily({ records, dataset: scoped, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
+    cardsFamily({ records, dataset: scoped, homeTeamId, awayTeamId, referenceDate, lines: mergedLines, settlement: settlementProfile }),
+    shotsFamily({ records, dataset: scoped, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
     playersFamily({ records, homeTeamId, awayTeamId, lines: mergedLines })
   ];
+
+  if (blocked) blockFamilies(families, reason);
 
   const result = {
     referenceDate,
@@ -691,6 +757,22 @@ export function evaluateMarkets({
       applied: settlementProfile.id,
       label: settlementProfile.label,
       fallback: String(cardSettlement ?? "STANDARD").toUpperCase() !== settlementProfile.id
+    },
+    provenance: {
+      mode,
+      mixed,
+      policy: mixedPolicy,
+      blocked,
+      reason,
+      label: blocked ? MIXED_BLOCKED_LABEL : mode === PROVENANCE_MODES.TEST ? TEST_MODE_LABEL : REAL_DECLARED_LABEL,
+      records: {
+        total: split.total,
+        used: blocked ? 0 : scoped.length,
+        excluded: split.total - (blocked ? 0 : scoped.length),
+        real: split.real.length,
+        synthetic: split.synthetic.length,
+        unlabelled: split.unlabelled.length
+      }
     },
     families,
     summary: { available: 0, total: 0, insufficient: 0 }

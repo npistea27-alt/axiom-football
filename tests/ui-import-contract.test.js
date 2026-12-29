@@ -171,7 +171,10 @@ test("el service worker sirve también el módulo de informes", () => {
 });
 
 test("el motor de informes delega la evaluación en el catálogo de mercados", () => {
-  assert.match(matchReport, /import \{ evaluateMarkets \} from "\.\/market-catalog\.js"/);
+  assert.match(matchReport, /import \{[^}]*evaluateMarkets[^}]*\} from "\.\/market-catalog\.js"/);
   assert.match(matchReport, /evaluateMarkets\(\{/);
   assert.doesNotMatch(matchReport, /Math\.exp\(|poisson|dixon/i, "el informe no debe reimplementar modelos");
+  assert.match(matchReport, /time < referenceMs/, "la frontera temporal debe ser estricta");
+  assert.doesNotMatch(matchReport, /time <= referenceMs/, "un partido en la referencia no es histórico");
+  assert.match(matchReport, /mixedPolicy/, "el informe debe poder bloquear conjuntos mixtos");
 });

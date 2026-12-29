@@ -33,9 +33,17 @@ test("separa datos reales, datos de prueba y ausencia de datos", () => {
   assert.equal(real.provenance.origin, DATA_ORIGIN.REAL);
   assert.match(real.provenance.label, /reales importados/);
 
-  const testData = reportFor({ dataset: buildStatsDataset({ matches: 60, dataSource: "SYNTHETIC_TEST_FIXTURE" }) }).report;
-  assert.equal(testData.provenance.origin, DATA_ORIGIN.TEST);
-  assert.match(testData.provenance.label, /prueba/);
+  const synthetic = buildStatsDataset({ matches: 60, dataSource: "SYNTHETIC_TEST_FIXTURE" });
+  const realMode = reportFor({ dataset: synthetic }).report;
+  assert.equal(realMode.provenance.usedOrigin, DATA_ORIGIN.NONE, "el modo real no usa registros de prueba");
+  assert.equal(realMode.provenance.origin, DATA_ORIGIN.TEST, "pero el conjunto sí es de prueba y se etiqueta");
+  assert.equal(realMode.evaluation, null);
+  assert.ok(realMode.notes.some((note) => /no están marcados como REAL/.test(note)));
+
+  const testMode = reportFor({ dataset: synthetic, includeSynthetic: true }).report;
+  assert.equal(testMode.provenance.origin, DATA_ORIGIN.TEST);
+  assert.equal(testMode.mode, "TEST");
+  assert.ok(testMode.notes.some((note) => /Modo de pruebas/.test(note)));
 
   const mixed = reportFor({
     dataset: [
@@ -43,8 +51,11 @@ test("separa datos reales, datos de prueba y ausencia de datos", () => {
       ...buildStatsDataset({ matches: 20, dataSource: "SYNTHETIC_TEST_FIXTURE", seed: 99 })
     ]
   }).report;
-  assert.equal(mixed.provenance.origin, DATA_ORIGIN.MIXED);
-  assert.ok(mixed.notes.some((note) => /mezclados/.test(note)));
+  assert.equal(mixed.provenance.origin, DATA_ORIGIN.MIXED, "la etiqueta describe el conjunto considerado");
+  assert.equal(mixed.provenance.usedOrigin, DATA_ORIGIN.REAL, "la forma solo resume lo real");
+  assert.equal(mixed.blocked, true);
+  assert.ok(mixed.notes.some((note) => /Conjunto mixto/.test(note)));
+  assert.ok(mixed.notes.some((note) => /no publica probabilidades/.test(note)));
 
   const empty = buildMatchReport({ dataset: [], homeTeamId: 1, awayTeamId: 5 });
   assert.equal(empty.provenance.origin, DATA_ORIGIN.NONE);
@@ -92,9 +103,9 @@ test("el informe no usa partidos posteriores a la fecha de referencia", () => {
   const dataset = buildStatsDataset({ matches: 80, withPlayers: false });
   const cutoff = dataset[39].date;
   const { report } = reportFor({ dataset, referenceDate: cutoff });
-  assert.ok(new Date(report.teams.home.lastDate).getTime() <= new Date(cutoff).getTime());
+  assert.ok(new Date(report.teams.home.lastDate).getTime() < new Date(cutoff).getTime());
   for (const entry of [...report.teams.home.form, ...report.teams.away.form]) {
-    assert.ok(new Date(entry.date).getTime() <= new Date(cutoff).getTime());
+    assert.ok(new Date(entry.date).getTime() < new Date(cutoff).getTime());
   }
 });
 
@@ -116,8 +127,7 @@ test("la competición filtra la evaluación pero no la forma del equipo", () => 
 
 test("1X2 solo se evalúa con datos reales y el informe lo explica", () => {
   const testData = reportFor({ dataset: buildStatsDataset({ matches: 60, dataSource: "SYNTHETIC_TEST_FIXTURE" }) }).report;
-  const testResult = testData.families.find((family) => family.id === "RESULT");
-  assert.equal(testResult.available, 0, "los datos de prueba no alimentan el modelo de resultado");
+  assert.deepEqual(testData.families, [], "sin datos reales no hay familia que evaluar");
   assert.ok(testData.notes.some((note) => /marcados como REAL/.test(note)));
 
   const realData = reportFor({ dataset: buildStatsDataset({ matches: 60, dataSource: "REAL" }) }).report;
@@ -137,4 +147,123 @@ test("cada mercado publicado trae probabilidad, cuota justa y confianza", () => 
       assert.ok(selection.fairOdds > 1);
     }
   }
+});
+
+function boundaryDataset() {
+  const base = buildStatsDataset({ matches: 40, withPlayers: false });
+  const index = base.length - 3;
+  const match = (record, date, homeGoals, awayGoals) => ({
+    ...record,
+    date,
+    season: 2026,
+    fetchedAt: date,
+    homeTeamId: 1,
+    awayTeamId: 5,
+    homeTeamName: "Equipo 1",
+    awayTeamName: "Equipo 5",
+    homeGoals,
+    awayGoals
+  });
+  return {
+    dataset: [
+      ...base.slice(0, index),
+      match(base[index], "2026-12-20T20:00:00.000Z", 2, 1),
+      match(base[index + 1], "2026-12-29T20:00:00.000Z", 9, 0),
+      match(base[index + 2], "2026-12-30T20:00:00.000Z", 8, 0)
+    ],
+    kickoff: "2026-12-29T20:00:00.000Z"
+  };
+}
+
+test("un partido en la fecha de referencia no es histórico", () => {
+  const { dataset, kickoff } = boundaryDataset();
+  const report = buildMatchReport({ dataset, homeTeamId: 1, awayTeamId: 5, referenceDate: kickoff });
+
+  const formDates = [...report.teams.home.form, ...report.teams.away.form].map((entry) => entry.date);
+  assert.ok(formDates.includes("2026-12-20T20:00:00.000Z"), "el partido anterior sí es histórico");
+  assert.ok(!formDates.includes("2026-12-29T20:00:00.000Z"), "el partido del kickoff no puede aparecer en la forma");
+  assert.ok(!formDates.includes("2026-12-30T20:00:00.000Z"), "un partido posterior no puede aparecer");
+
+  assert.ok(!report.headToHead.lastDate || new Date(report.headToHead.lastDate).getTime() < new Date(kickoff).getTime());
+  assert.equal(report.teams.home.lastDate, "2026-12-20T20:00:00.000Z");
+});
+
+test("la forma y el H2H coinciden con la muestra que usan los mercados", () => {
+  const { dataset, kickoff } = boundaryDataset();
+  const report = buildMatchReport({ dataset, homeTeamId: 1, awayTeamId: 5, referenceDate: kickoff });
+
+  const before = dataset.filter((record) => new Date(record.date).getTime() < new Date(kickoff).getTime());
+  const expectedHome = before.filter((record) => record.homeTeamId === 1 || record.awayTeamId === 1).length;
+  const expectedH2H = before.filter(
+    (record) =>
+      (record.homeTeamId === 1 && record.awayTeamId === 5) || (record.homeTeamId === 5 && record.awayTeamId === 1)
+  ).length;
+
+  const result = report.evaluation.families.find((family) => family.id === "RESULT");
+  const market = result.markets.find((entry) => entry.id === "result_1x2");
+  assert.equal(market.sample.home, expectedHome, "la muestra del 1X2 no puede incluir el partido del kickoff");
+  assert.equal(report.teams.home.matches, expectedHome, "la ficha del equipo usa la misma ventana");
+  assert.equal(report.headToHead.matches, expectedH2H);
+});
+
+test("el kickoff con zona horaria define la referencia y se muestra", () => {
+  const { dataset } = boundaryDataset();
+  const report = buildMatchReport({
+    dataset,
+    homeTeamId: 1,
+    awayTeamId: 5,
+    kickoff: "2026-12-29T20:00:00.000Z",
+    timeZone: "Europe/London"
+  });
+
+  assert.equal(report.referenceDate, "2026-12-29T20:00:00.000Z");
+  assert.equal(report.reference.zone, "Europe/London");
+  assert.match(report.reference.zoneLabel, /Europe\/London/);
+  assert.match(report.reference.zoneLabel, /20:00/);
+  assert.equal(report.reference.utcLabel, "2026-12-29 20:00 UTC");
+  assert.ok(!report.teams.home.form.some((entry) => entry.date === "2026-12-29T20:00:00.000Z"));
+});
+
+test("la trazabilidad informa procedencia, recuentos y manifiesto", () => {
+  const { dataset, kickoff } = boundaryDataset();
+  const manifests = [
+    {
+      id: "39:2026",
+      leagueId: 39,
+      season: 2026,
+      status: "COMPLETE",
+      fixtures: 380,
+      checksum: "sha256:abc123",
+      createdAt: "2026-12-01T00:00:00.000Z"
+    }
+  ];
+  const report = buildMatchReport({ dataset, homeTeamId: 1, awayTeamId: 5, referenceDate: kickoff, leagueId: 39, manifests });
+  const trace = report.traceability;
+
+  assert.equal(trace.mode, "REAL");
+  assert.match(trace.modeLabel, /no verificado/);
+  assert.equal(trace.records.considered, report.traceability.records.used + trace.records.excluded);
+  assert.equal(trace.records.test, 0);
+  assert.equal(trace.manifest.id, "39:2026");
+  assert.equal(trace.manifest.checksum, "sha256:abc123");
+  assert.equal(trace.manifest.fixtures, 380);
+  assert.equal(trace.manifest.status, "COMPLETE");
+
+  const withoutManifest = buildMatchReport({ dataset, homeTeamId: 1, awayTeamId: 5, referenceDate: kickoff });
+  assert.equal(withoutManifest.traceability.manifest, null);
+});
+
+test("los registros excluidos se cuentan y se explican", () => {
+  const { dataset, kickoff } = boundaryDataset();
+  const synthetic = buildStatsDataset({ matches: 30, dataSource: "SYNTHETIC_TEST_FIXTURE", seed: 42 }).map((record) => ({
+    ...record,
+    date: "2026-11-01T20:00:00.000Z"
+  }));
+  const report = buildMatchReport({ dataset: [...dataset, ...synthetic], homeTeamId: 1, awayTeamId: 5, referenceDate: kickoff });
+
+  assert.equal(report.blocked, true, "real + sintético bloquea la publicación");
+  assert.equal(report.traceability.records.test, 30);
+  assert.equal(report.traceability.records.excluded, 30);
+  assert.equal(report.traceability.records.evaluated, 0);
+  assert.ok(report.notes.some((note) => /Excluye los registros sintéticos|Excluye los sintéticos/.test(note)));
 });
