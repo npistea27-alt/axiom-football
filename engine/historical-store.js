@@ -157,6 +157,7 @@ export function queryTeamMatches(
       season: rec.season,
       date: rec.date,
       isHome,
+      opponentId: isHome ? rec.awayTeamId : rec.homeTeamId,
       goalsFor: isHome ? rec.homeGoals : rec.awayGoals,
       goalsAgainst: isHome ? rec.awayGoals : rec.homeGoals,
       source: rec.source

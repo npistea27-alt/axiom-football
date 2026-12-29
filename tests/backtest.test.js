@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { runSensitivityAnalysis, runWalkForwardBacktest } from "../engine/backtest.js";
+import { runSensitivityAnalysis, runWalkForwardBacktest, auditTemporalIntegrity, compareWithBaselines } from "../engine/backtest.js";
 import { evaluateModelValidationStatus } from "../engine/model-validation.js";
 import { buildLeagueDataset } from "./helpers/dataset.js";
 
@@ -79,4 +79,73 @@ test("datos sintéticos nunca validan el modelo", () => {
   });
   assert.equal(status.isModelValidated, false);
   assert.ok(status.reasons.some((reason) => reason.includes("Origen de datos")));
+});
+
+test("el backtest reporta RPS, ECE y comparación con referencias", () => {
+  const { records } = buildLeagueDataset({ rounds: 20 });
+  const result = runWalkForwardBacktest(records);
+
+  assert.ok(Number.isFinite(result.dixonColes.rps1X2));
+  assert.ok(result.dixonColes.rps1X2 >= 0 && result.dixonColes.rps1X2 <= 1);
+  assert.ok(Number.isFinite(result.dixonColes.ece1X2));
+  assert.ok(result.dixonColes.ece1X2 >= 0 && result.dixonColes.ece1X2 <= 1);
+
+  for (const kind of ["uniform", "league", "homeRate"]) {
+    assert.equal(result.baselines[kind].evaluated, result.dixonColes.evaluated);
+    assert.ok(Number.isFinite(result.baselines[kind].brier1X2));
+    assert.ok(Number.isFinite(result.baselines[kind].rps1X2));
+  }
+
+  const comparison = compareWithBaselines(result);
+  assert.equal(comparison.evaluated, result.dixonColes.evaluated);
+  assert.equal(comparison.comparisons.length, 3);
+  for (const row of comparison.comparisons) {
+    assert.ok(Number.isFinite(row.brierDelta));
+    assert.equal(typeof row.improvesBrier, "boolean");
+  }
+});
+
+test("los cortes temporales cubren todas las predicciones evaluadas", () => {
+  const { records } = buildLeagueDataset({ rounds: 20 });
+  const result = runWalkForwardBacktest(records);
+
+  assert.ok(result.folds.length > 0 && result.folds.length <= 4);
+  const total = result.folds.reduce((acc, fold) => acc + fold.dixonColes.evaluated, 0);
+  assert.equal(total, result.dixonColes.evaluated);
+  for (const fold of result.folds) {
+    assert.ok(fold.from && fold.to);
+    assert.ok(new Date(fold.from).getTime() <= new Date(fold.to).getTime());
+  }
+});
+
+test("la auditoría temporal detecta desorden, duplicados y choques de calendario", () => {
+  const base = { leagueId: 39, season: 2024, status: "FT", dataSource: "REAL", fetchedAt: "2025-01-01T00:00:00.000Z" };
+  const clean = [
+    { ...base, fixtureId: 1, date: "2024-06-01T12:00:00.000Z", homeTeamId: 1, awayTeamId: 2, homeGoals: 1, awayGoals: 0 },
+    { ...base, fixtureId: 2, date: "2024-06-02T12:00:00.000Z", homeTeamId: 3, awayTeamId: 4, homeGoals: 1, awayGoals: 0 }
+  ];
+
+  assert.equal(auditTemporalIntegrity(clean).ok, true);
+
+  const dirty = [
+    clean[1],
+    clean[0],
+    { ...base, fixtureId: 2, date: "2024-06-03T12:00:00.000Z", homeTeamId: 1, awayTeamId: 4, homeGoals: 0, awayGoals: 0 },
+    { ...base, fixtureId: 3, date: "2024-06-03T18:00:00.000Z", homeTeamId: 1, awayTeamId: 3, homeGoals: 0, awayGoals: 0 },
+    { ...base, fixtureId: 4, date: null, homeTeamId: 5, awayTeamId: 6, homeGoals: 0, awayGoals: 0 }
+  ];
+  const audit = auditTemporalIntegrity(dirty);
+
+  assert.equal(audit.ok, false);
+  assert.ok(audit.issues.outOfOrder >= 1);
+  assert.ok(audit.issues.duplicateIds >= 1);
+  assert.ok(audit.issues.sameDayTeamConflicts >= 1);
+  assert.equal(audit.issues.missingDate, 1);
+});
+
+test("el dataset de prueba no presenta fugas temporales", () => {
+  const { records } = buildLeagueDataset({ rounds: 20 });
+  const result = runWalkForwardBacktest(records);
+  assert.equal(result.leakage.ok, true);
+  assert.equal(result.leakage.records, records.length);
 });
