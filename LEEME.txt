@@ -28,6 +28,12 @@ una fuente de cuotas ejecutables, persistencia remota, scheduler, motor
 estadístico y revisión T−30. Esta entrega deja esas áreas explícitas y
 preparadas en la experiencia de usuario, pero no afirma que ya estén activas.
 
+PRUEBAS AUTOMÁTICAS
+- Requiere Node.js 20 o superior; no instala dependencias externas.
+- npm test         ejecuta la suite (motor, métricas, proxy y contratos de UI).
+- npm run check    valida la sintaxis de app.js, sw.js, dev-proxy.mjs y módulos.
+- GitHub Actions ejecuta ambas órdenes en cada pull request y en cada push a main.
+
 SEGURIDAD
 La API key debe permanecer como secreto del servidor (Cloudflare), nunca en
 app.js, index.html, repositorio público ni capturas.

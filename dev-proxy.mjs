@@ -121,13 +121,41 @@ function handleStatic(req, res, pathname) {
   });
 }
 
+function sendText(res, status, message) {
+  res.writeHead(status, {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(message);
+}
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
-  if (url.pathname.startsWith("/api/")) {
-    handleApiProxy(req, res, url.pathname);
-    return;
+  try {
+    const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    if (url.pathname.startsWith("/api/")) {
+      handleApiProxy(req, res, url.pathname).catch(() => {
+        if (!res.headersSent) sendJson(res, 502, { error: "Error interno del proxy de desarrollo." });
+      });
+      return;
+    }
+
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      sendText(res, 400, "Bad Request");
+      return;
+    }
+    handleStatic(req, res, pathname);
+  } catch (error) {
+    console.error("Error no controlado en dev-proxy:", error);
+    if (res.headersSent) res.destroy();
+    else sendText(res, 500, "Internal Server Error");
   }
-  handleStatic(req, res, decodeURIComponent(url.pathname));
+});
+
+server.on("clientError", (_error, socket) => {
+  if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
 });
 
 server.listen(PORT, HOST, () => {
