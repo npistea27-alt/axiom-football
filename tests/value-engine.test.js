@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import {
   VALUE_DECISIONS,
   computeBookmakerOverround,
-  evaluateMarketValue
+  evaluateMarketValue,
+  minimumOddsForEv
 } from "../engine/value-engine.js";
 import {
   ODDS_STATUS,
@@ -172,4 +173,64 @@ test("normalizeOddsSnapshot nunca inventa cuotas", () => {
   });
   assert.equal(valid.status, ODDS_STATUS.AVAILABLE);
   assert.equal(valid.margin.overround, 0.0585);
+});
+
+test("la cuota mínima es exactamente la condición EV >= +5 %", () => {
+  const cases = [
+    { p: 0.4, push: 0 },
+    { p: 0.62, push: 0 },
+    { p: 0.4, push: 0.2 },
+    { p: 0.28, push: 0.078 },
+    { p: 0.5, push: 0.25 }
+  ];
+  for (const { p, push } of cases) {
+    const odds = minimumOddsForEv({ modelProbability: p, push });
+    assert.ok(odds > 1);
+    assert.ok(Math.abs(p * odds - (1 - push) - 0.05) < 1e-3, `EV distinto de 5 % con p=${p} push=${push}`);
+    const justBelow = minimumOddsForEv({ modelProbability: p, push }) - 0.01;
+    assert.ok(p * justBelow - (1 - push) < 0.05, "una cuota menor no debe alcanzar el umbral");
+  }
+});
+
+test("multiplicar la cuota justa por 1.05 no equivale a EV >= +5 % con devolución", () => {
+  const p = 0.4;
+  const push = 0.2;
+  const fair = (1 - push) / p;
+  const legacyMinOdds = 1.05 * fair;
+  const correctMinOdds = minimumOddsForEv({ modelProbability: p, push });
+  assert.ok(Math.abs(p * legacyMinOdds - (1 - push) - 0.05 * (1 - push)) < 1e-12);
+  assert.ok(p * legacyMinOdds - (1 - push) < 0.05, "la regla antigua aprueba cuotas con EV < 5 %");
+  assert.ok(correctMinOdds > legacyMinOdds);
+  assert.ok(Math.abs(p * correctMinOdds - (1 - push) - 0.05) < 1e-3);
+});
+
+test("sin devolución la cuota mínima coincide con 1.05 / p", () => {
+  const p = 0.5;
+  assert.ok(Math.abs(minimumOddsForEv({ modelProbability: p }) - 1.05 / p) < 1e-3);
+});
+
+test("la cuota mínima no aprueba por sí sola: sigue mandando el EV y la validación", () => {
+  const p = 0.4;
+  const odds = minimumOddsForEv({ modelProbability: p });
+  const result = evaluateMarketValue({
+    modelProbability: p,
+    decimalOdds: odds,
+    sampleQuality: "HIGH",
+    isValidated: true
+  });
+  assert.equal(result.decision, VALUE_DECISIONS.VALUE_BET);
+  const notValidated = evaluateMarketValue({
+    modelProbability: p,
+    decimalOdds: odds,
+    sampleQuality: "HIGH",
+    isValidated: false
+  });
+  assert.equal(notValidated.decision, VALUE_DECISIONS.NO_BET, "sin validación no hay aprobación aunque el EV llegue");
+  const lowSample = evaluateMarketValue({
+    modelProbability: p,
+    decimalOdds: odds,
+    sampleQuality: "LOW",
+    isValidated: true
+  });
+  assert.equal(lowSample.decision, VALUE_DECISIONS.NO_VALUE, "muestra baja no aprueba aunque el EV llegue");
 });

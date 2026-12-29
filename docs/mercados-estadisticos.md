@@ -118,6 +118,20 @@ línea .5 nunca hay devolución.
 La vista Clasificación muestra las mismas fórmulas como `P_ganar` y
 `P_devolución`; `P_ganar = p_ganar` y `P_devolución = p_devolver`.
 
+### Cuota mínima y umbral de valor
+
+La cuota mínima es la condición `EV ≥ umbral` despejada:
+
+```
+cuota_mínima = (1 + umbral − p_devolver) / p_ganar      (umbral = 0.05)
+```
+
+Es informativa y no un filtro aparte: la decisión la toma
+`engine/value-engine.js`, que además exige muestra no baja y modelo validado.
+Multiplicar la cuota justa por 1.05 (`1.05 × (1 − p_devolver) / p_ganar`) deja
+un EV de `0.05 × (1 − p_devolver)`, por debajo del 5 % anunciado en cuanto hay
+devolución; por eso no se usa.
+
 La devolución no se publica como una selección apostable: aparece como nota en
 cada selección («devolución X%»). Antes se generaba una entrada «Exacto 9» con
 cuota justa `1 / p_devolver`, que era un mercado inexistente; se eliminó.

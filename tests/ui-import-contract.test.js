@@ -131,7 +131,10 @@ test("el panel declara la devolución y el perfil de tarjetas", () => {
 
 test("las reglas de aprobación usan las fórmulas con devolución", () => {
   assert.match(html, /<code>\(1 − P_devolución\) \/ P_ganar<\/code>/);
-  assert.match(html, /<code>1\.05 × \(1 − P_devolución\) \/ P_ganar<\/code>/);
+  assert.match(html, /<code>\(1\.05 − P_devolución\) \/ P_ganar<\/code>/);
+  assert.doesNotMatch(html, /1\.05 × \(1 − P_devolución\)/, "la cuota mínima debe ser el EV despejado, no un factor sobre la cuota justa");
+  assert.match(html, /Cuota mínima para EV ≥ \+5 % \(informativa\)/);
+  assert.match(html, /La cuota mínima no es un filtro aparte/);
   assert.match(html, /<code>\(P_ganar × cuota\) − \(1 − P_devolución\)<\/code>/);
   assert.doesNotMatch(html, /<code>1 \/ P<\/code>/, "no debe quedar la cuota justa antigua");
   assert.doesNotMatch(html, /<code>\(P × cuota\) − 1<\/code>/, "no debe quedar el EV antiguo");

@@ -21,6 +21,19 @@ export function computeBookmakerOverround(oddsArray) {
 }
 
 /**
+ * Cuota mínima que cumple exactamente `EV >= minEvThreshold`.
+ * Despejando de `p * cuota - (1 - push) >= t`: `cuota >= (1 + t - push) / p`.
+ * Es informativa: la decisión la sigue tomando `evaluateMarketValue`.
+ */
+export function minimumOddsForEv({ modelProbability, push = 0, minEvThreshold = 0.05 }) {
+  if (!Number.isFinite(modelProbability) || modelProbability <= 0 || modelProbability >= 1) return null;
+  if (!Number.isFinite(minEvThreshold)) return null;
+  const refund = Number.isFinite(push) ? Math.min(1, Math.max(0, push)) : 0;
+  const odds = (1 + minEvThreshold - refund) / modelProbability;
+  return Number.isFinite(odds) && odds > 1 ? Number(odds.toFixed(3)) : null;
+}
+
+/**
  * Valor de una selección frente a una cuota. `push` es la probabilidad de
  * devolución (0 en 1X2 y en líneas .5): se descuenta del coste y de la cuota
  * justa, igual que en `engine/market-models.js`.
