@@ -57,3 +57,26 @@
   ni en mercados.
 - El service worker precarga el cierre transitivo de módulos; hay test que falla
   si se añade un `import` sin añadirlo a `CORE` en `sw.js`.
+
+## Mercados sin muestra publicable
+
+- `distributionFor` devuelve `null` cuando la media es `<= 0`. Ninguna familia
+  debe desreferenciarlo: `cornersFamily` y `cardsFamily` envuelven cada grupo de
+  mercados en `if (distribution)` y, si no queda ningún mercado, devuelven una
+  entrada con `reason` («la media … es cero»). El informe nunca debe romperse
+  por una muestra degenerada: se abstiene y lo explica.
+- Regresión cubierta en `tests/market-catalog.test.js` («una muestra con medias
+  cero no rompe el informe») y `tests/report-pipeline.test.js` (importación →
+  informe).
+
+## Exportación del informe
+
+- `engine/report-export.js` → `reportToMarkdown(report, { competition, generatedAt })`
+  genera el mismo contenido que la interfaz (procedencia, registros, manifiesto,
+  muestra, mercados con probabilidad y cuota justa). Es una función pura: se
+  prueba en `tests/report-export.test.js` sin DOM.
+- La interfaz expone el módulo como `window.AXIOM_REPORT_EXPORT`; el botón
+  «Copiar informe» (`data-report-action="copy"`) usa el portapapeles y, si no
+  está disponible, descarga `axiom-informe-<fecha>.md`.
+- Añadir un módulo nuevo obliga a incluirlo en `CORE` de `sw.js` y a subir
+  `CACHE`; `tests/ui-import-contract.test.js` lo verifica.
