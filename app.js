@@ -45,8 +45,12 @@ const STATUS_LABELS = {
 let allFixtures = [];
 let lastRefreshAt = 0;
 let lastFixturesMeta = null;
+let currentView = null;
 
-function showView(name) {
+function showView(name, { historyMode = "push" } = {}) {
+  if (!titles[name]) name = "inicio";
+  if (name === currentView && historyMode === "none") return;
+  currentView = name;
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   $$(".nav-item").forEach((b) => {
     const active = b.dataset.view === name;
@@ -57,12 +61,21 @@ function showView(name) {
   const pageTitle = titles[name] || "AXIOM FOOTBALL";
   $("#page-title").textContent = pageTitle;
   document.title = name === "inicio" ? "AXIOM FOOTBALL" : `${pageTitle} · AXIOM FOOTBALL`;
-  history.replaceState(null, "", `#${name}`);
+  if (historyMode === "push") history.pushState(null, "", `#${name}`);
+  else if (historyMode === "replace") history.replaceState(null, "", `#${name}`);
   if (name === "seguimiento") renderBets();
   if (name === "historial") renderHistory();
   if (name === "sistema") renderSystemQualityPanel();
   if (typeof window.scrollTo === "function") window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+function viewFromHash() {
+  const hash = location.hash.slice(1);
+  return titles[hash] ? hash : "inicio";
+}
+
+window.addEventListener("popstate", () => showView(viewFromHash(), { historyMode: "none" }));
+window.addEventListener("hashchange", () => showView(viewFromHash(), { historyMode: "none" }));
 
 $("#main-nav").addEventListener("click", (e) => {
   const b = e.target.closest("[data-view]");
@@ -618,8 +631,7 @@ $("#install-btn").addEventListener("click", async () => {
 });
 
 const initial = location.hash.slice(1);
-if (titles[initial]) showView(initial);
-else showView("inicio");
+showView(titles[initial] ? initial : "inicio", { historyMode: "replace" });
 renderHistory();
 loadData(false);
 
