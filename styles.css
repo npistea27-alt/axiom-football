@@ -87,3 +87,22 @@
   .sidebar{height:calc(62px + env(safe-area-inset-bottom,0px));padding-bottom:calc(5px + env(safe-area-inset-bottom,0px))}
   .main{padding-top:calc(20px + env(safe-area-inset-top,0px));padding-bottom:calc(85px + env(safe-area-inset-bottom,0px))}
 }
+
+.historical-import-options{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.historical-import-options label{display:grid;gap:6px;color:#a8b9ad;font-size:12px}
+.historical-import-options select{padding:9px;background:#0b1812;border:1px solid var(--line);border-radius:9px;color:var(--text)}
+.historical-summary,.historical-preview,.historical-integrity,.historical-backtest{margin-top:12px;font-size:12px;color:#c9d8cf;line-height:1.6}
+.historical-preview{padding:14px;border:1px solid var(--line);border-radius:12px;background:#08120d}
+.historical-metrics{display:flex;flex-wrap:wrap;gap:10px 18px;margin-bottom:10px}
+.historical-metrics b{color:var(--green)}
+.historical-seasons{margin:6px 0 10px;padding-left:18px;line-height:1.7;font-size:11px;color:#9aada1}
+.historical-table{width:100%;border-collapse:collapse;margin-top:8px;font-size:11px}
+.historical-table th,.historical-table td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.historical-table th{color:#8fa79a;font-weight:600}
+.historical-blockers{color:#f5a3a3;font-size:11px;line-height:1.6}
+.historical-ok{color:#94efc4;font-size:11px}
+.historical-empty{color:#8fa79a;font-size:11px}
+.historical-integrity-title{font-size:11px;color:#8fa79a;text-transform:uppercase;letter-spacing:.08em;margin:10px 0 4px}
+.historical-status{font-size:12px;letter-spacing:.06em;margin:8px 0}
+.historical-status.is-valid{color:#94efc4}
+.historical-status.is-invalid{color:#f5c07a}

@@ -880,64 +880,247 @@ function renderSystemQualityPanel() {
     oddsStatus: "No conectadas",
     realMatches,
     leaguesCovered,
+    provenanceVerified: false,
     incompleteCount: checked?.summary?.incompleteCount || 0,
     brier1X2: "N/D", logLoss1X2: "N/D", evaluated: 0
   });
-  const status = $("#historical-import-status");
-  if (status) status.textContent = realMatches
-    ? `${realMatches} partidos importados · ${leaguesCovered} ligas. La procedencia depende del archivo aportado; no está verificada criptográficamente.`
-    : "No hay históricos reales cargados. Importa un JSON exportado desde API-Football.";
 }
 
 
-const HISTORICAL_KEY = "axiom-football-historical-dataset-v1";
+let datasetStore = null;
+let historicalCache = [];
+let pendingPreview = null;
+
 function readHistoricalDataset() {
-  try { const value = JSON.parse(localStorage.getItem(HISTORICAL_KEY) || "[]"); return Array.isArray(value) ? value : []; }
-  catch { return []; }
+  return historicalCache;
 }
-function saveHistoricalDataset(records) {
-  try { localStorage.setItem(HISTORICAL_KEY, JSON.stringify(records)); return true; }
-  catch { setHistoricalImportStatus("No se pudo guardar: almacenamiento local lleno o bloqueado.", "error"); return false; }
+
+async function initHistoricalStore() {
+  if (datasetStore) return historicalCache;
+  const factory = window.AXIOM_IMPORT?.createBrowserDatasetStore;
+  if (typeof factory !== "function") return historicalCache;
+  try {
+    datasetStore = factory();
+    await datasetStore.ready;
+    historicalCache = datasetStore.getAll();
+  } catch (error) {
+    setHistoricalImportStatus(`No se pudo preparar el guardado local: ${error?.message || "error"}`, "error");
+  }
+  return historicalCache;
 }
+
 function setHistoricalImportStatus(message, tone = "") {
   const el = $("#historical-import-status");
   if (el) { el.textContent = message; el.dataset.tone = tone; }
 }
+
+function groupByLeagueSeason(records) {
+  const map = new Map();
+  for (const record of records) {
+    const key = `${record.leagueId}:${record.season}`;
+    const entry = map.get(key) || { leagueId: record.leagueId, season: record.season, count: 0 };
+    entry.count += 1;
+    map.set(key, entry);
+  }
+  return [...map.values()].sort(
+    (a, b) => Number(a.leagueId) - Number(b.leagueId) || Number(a.season) - Number(b.season)
+  );
+}
+
+function renderHistoricalSummary() {
+  const summaryEl = $("#historical-summary");
+  const integrityEl = $("#historical-integrity");
+  const records = readHistoricalDataset();
+  if (!summaryEl || !integrityEl) return;
+
+  if (records.length === 0) {
+    summaryEl.innerHTML = '<p class="historical-empty">Sin históricos guardados en este dispositivo.</p>';
+    integrityEl.innerHTML = "";
+    return;
+  }
+
+  const groups = groupByLeagueSeason(records);
+  const real = records.filter((record) => (record.dataSource ?? record.source) === "REAL").length;
+  const unverified = records.filter((record) => record.provenance?.verification === "UNVERIFIED").length;
+  summaryEl.innerHTML = `
+    <div class="historical-metrics">
+      <span><b>${records.length}</b> partidos</span>
+      <span><b>${groups.length}</b> liga-temporada</span>
+      <span><b>${real}</b> reales</span>
+      <span><b>${unverified}</b> sin verificar</span>
+    </div>
+    <ul class="historical-seasons">${groups.map((group) => `<li>Liga ${esc(String(group.leagueId))} · ${esc(String(group.season))}: ${group.count} partidos</li>`).join("")}</ul>`;
+
+  const manifests = window.AXIOM_IMPORT_STATE?.manifests || [];
+  integrityEl.innerHTML = manifests.length
+    ? `<p class="historical-integrity-title">Integridad por liga y temporada</p><ul class="historical-seasons">${manifests.map((manifest) => `<li>Liga ${manifest.leagueId} · ${manifest.season}: ${manifest.fixtures} partidos · ${manifest.status} · <code>${esc(String(manifest.checksum).slice(0, 19))}…</code></li>`).join("")}</ul>`
+    : '<p class="historical-empty">Integridad pendiente: confirma una importación para calcular manifiestos y checksums.</p>';
+}
+
+async function refreshHistoricalViews() {
+  await initHistoricalStore();
+  const records = readHistoricalDataset();
+  if (records.length > 0 && typeof window.AXIOM_IMPORT?.buildImportManifests === "function") {
+    try {
+      window.AXIOM_IMPORT_STATE = { manifests: await window.AXIOM_IMPORT.buildImportManifests(records) };
+    } catch {
+      window.AXIOM_IMPORT_STATE = { manifests: [] };
+    }
+  }
+  renderHistoricalSummary();
+  renderSystemQualityPanel();
+  updateDashboardMetrics();
+}
+
+function renderHistoricalPreview(preview) {
+  const container = $("#historical-preview");
+  if (!container) return;
+  container.hidden = false;
+
+  const groups = preview.summary.byLeagueSeason
+    .map((group) => `<li>Liga ${esc(String(group.leagueId))} · ${esc(String(group.season))}: ${group.accepted}</li>`)
+    .join("");
+  const duplicates = preview.duplicates
+    .slice(0, 20)
+    .map((entry) => `<li>Fila ${entry.row} · fixture ${esc(String(entry.fixtureId))} · ${esc(entry.kind)}</li>`)
+    .join("");
+  const rows = preview.rejected
+    .slice(0, 20)
+    .map((entry) => `<tr><td>${entry.row}</td><td>${esc(String(entry.record?.fixtureId ?? "—"))}</td><td>${esc(entry.errors.join(" · "))}</td></tr>`)
+    .join("");
+
+  container.innerHTML = `
+    <div class="historical-metrics">
+      <span><b>${preview.summary.accepted}</b> aceptados</span>
+      <span><b>${preview.summary.rejected}</b> rechazados</span>
+      <span><b>${preview.summary.duplicates}</b> duplicados</span>
+      <span><b>${preview.summary.updates}</b> actualizaciones</span>
+    </div>
+    <p>Formato detectado: <b>${esc(preview.format)}</b> · Checksum: <code>${preview.checksum ? `${esc(preview.checksum.slice(0, 19))}…` : "N/D"}</code></p>
+    ${groups ? `<p>Ligas y temporadas:</p><ul class="historical-seasons">${groups}</ul>` : ""}
+    ${duplicates ? `<p>Duplicados:</p><ul class="historical-seasons">${duplicates}</ul>` : ""}
+    ${rows ? `<table class="historical-table"><thead><tr><th>Fila</th><th>Fixture</th><th>Motivo</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${preview.blockers.length
+      ? `<div class="historical-blockers">${preview.blockers.map((blocker) => `<p>${esc(blocker)}</p>`).join("")}</div>`
+      : '<p class="historical-ok">Listo para confirmar.</p>'}`;
+}
+
 $("#historical-import-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const file = $("#historical-json-file")?.files?.[0];
-  if (!file) return setHistoricalImportStatus("Selecciona un archivo JSON.", "error");
-  if (!$("#historical-source-confirm")?.checked) return setHistoricalImportStatus("Confirma que el archivo procede de una exportación real de API-Football.", "error");
+  if (!file) return setHistoricalImportStatus("Selecciona un archivo JSON o CSV.", "error");
+  if (!$("#historical-source-confirm")?.checked) return setHistoricalImportStatus("Declara que el archivo procede de datos reales.", "error");
+  const importApi = window.AXIOM_IMPORT;
+  if (!importApi?.buildImportPreview) return setHistoricalImportStatus("El módulo de importación no está disponible.", "error");
+
   try {
-    const payload = JSON.parse(await file.text());
-    const importedAt = new Date().toISOString();
-    const apiShape = Array.isArray(payload?.response);
-    const raw = Array.isArray(payload) ? payload : Array.isArray(payload?.records) ? payload.records : apiShape ? payload.response : null;
-    if (!raw) throw new Error("Formato no reconocido: se espera un array, { records: [...] } o respuesta API-Football { response: [...] }.");
-    const records = raw.map(item => {
-      if (apiShape || item?.fixture) return window.AXIOM_HISTORY.normalizeApiFixture(item, { fetchedAt: importedAt, dataSource: "REAL" });
-      return { ...item, fixtureId: item.fixtureId ?? item.matchId, dataSource: item.dataSource ?? item.source, fetchedAt: item.fetchedAt ?? item.ingestionTimestamp ?? importedAt };
-    }).filter(Boolean);
-    const result = window.AXIOM_HISTORY.validateHistoricalDataset(records);
-    if (!result.summary.realCount || result.summary.incompleteCount || result.summary.duplicateCount) {
-      throw new Error(`Validación rechazada: válidos ${result.summary.realCount}, incompletos ${result.summary.incompleteCount}, duplicados ${result.summary.duplicateCount}. Revisa IDs, liga, temporada, fecha, marcador y estado FT/AET/PEN.`);
-    }
-    const merged = new Map(readHistoricalDataset().map(r => [String(r.fixtureId ?? r.matchId), r]));
-    for (const record of result.real) merged.set(String(record.fixtureId), record);
-    const next = [...merged.values()];
-    if (!saveHistoricalDataset(next)) return;
-    $("#historical-import-form").reset();
-    renderSystemQualityPanel();
-    updateDashboardMetrics();
-    setHistoricalImportStatus(`Importados ${result.summary.realCount} registros válidos. Total almacenado en este navegador: ${next.length}. Verifica la procedencia del archivo.`, "ok");
-  } catch (error) { setHistoricalImportStatus(error?.message || "No se pudo leer el archivo.", "error"); }
+    const content = await file.text();
+    const delimiter = $("#historical-csv-delimiter")?.value || null;
+    pendingPreview = await importApi.buildImportPreview({
+      content,
+      format: $("#historical-format")?.value || "AUTO",
+      fileName: file.name,
+      existingRecords: readHistoricalDataset(),
+      csv: delimiter ? { delimiter } : {}
+    });
+    renderHistoricalPreview(pendingPreview);
+    const confirmBtn = $("#historical-confirm-btn");
+    const cancelBtn = $("#historical-cancel-btn");
+    if (confirmBtn) confirmBtn.disabled = !pendingPreview.ok;
+    if (cancelBtn) cancelBtn.disabled = false;
+    setHistoricalImportStatus(
+      pendingPreview.ok
+        ? `Vista previa: ${pendingPreview.summary.accepted} aceptados, ${pendingPreview.summary.rejected} rechazados, ${pendingPreview.summary.duplicates} duplicados. Confirma para guardar.`
+        : `Vista previa bloqueada: ${pendingPreview.blockers.join(" ")}`,
+      pendingPreview.ok ? "ok" : "error"
+    );
+  } catch (error) {
+    pendingPreview = null;
+    setHistoricalImportStatus(error?.message || "No se pudo leer el archivo.", "error");
+  }
 });
-$("#historical-clear-btn")?.addEventListener("click", () => {
+
+$("#historical-confirm-btn")?.addEventListener("click", async () => {
+  if (!pendingPreview?.ok) return;
+  const importApi = window.AXIOM_IMPORT;
+  try {
+    const merged = importApi.applyImport(pendingPreview, readHistoricalDataset());
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.replaceAll(merged.records);
+    else historicalCache = merged.records;
+    const accepted = pendingPreview.summary.accepted;
+    pendingPreview = null;
+    const previewEl = $("#historical-preview");
+    if (previewEl) { previewEl.hidden = true; previewEl.innerHTML = ""; }
+    const confirmBtn = $("#historical-confirm-btn");
+    const cancelBtn = $("#historical-cancel-btn");
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (cancelBtn) cancelBtn.disabled = true;
+    $("#historical-import-form")?.reset();
+    await refreshHistoricalViews();
+    setHistoricalImportStatus(`Importación completada: ${accepted} aceptados (${merged.added} nuevos, ${merged.updated} actualizados). Total: ${merged.records.length}. Procedencia declarada por el usuario, no verificada.`, "ok");
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudo guardar la importación.", "error");
+  }
+});
+
+$("#historical-cancel-btn")?.addEventListener("click", () => {
+  pendingPreview = null;
+  const previewEl = $("#historical-preview");
+  if (previewEl) { previewEl.hidden = true; previewEl.innerHTML = ""; }
+  const confirmBtn = $("#historical-confirm-btn");
+  const cancelBtn = $("#historical-cancel-btn");
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (cancelBtn) cancelBtn.disabled = true;
+  setHistoricalImportStatus("Importación cancelada. No se guardó nada.");
+});
+
+$("#historical-clear-btn")?.addEventListener("click", async () => {
   if (!confirm("¿Eliminar todos los históricos guardados en este dispositivo?")) return;
-  localStorage.removeItem(HISTORICAL_KEY);
-  renderSystemQualityPanel();
-  updateDashboardMetrics();
-  setHistoricalImportStatus("Históricos locales eliminados.");
+  try {
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.clear();
+    else historicalCache = [];
+    window.AXIOM_IMPORT_STATE = { manifests: [] };
+    await refreshHistoricalViews();
+    setHistoricalImportStatus("Históricos locales eliminados.");
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudieron borrar los históricos.", "error");
+  }
+});
+
+$("#historical-backtest-btn")?.addEventListener("click", () => {
+  const container = $("#historical-backtest");
+  const validation = window.AXIOM_VALIDATION;
+  if (!container || !validation?.runWalkForwardBacktest) return;
+
+  const records = readHistoricalDataset().filter((record) => (record.dataSource ?? record.source) === "REAL");
+  if (records.length === 0) {
+    container.innerHTML = '<p class="historical-empty">No hay históricos reales importados.</p>';
+    return;
+  }
+
+  const backtest = validation.runWalkForwardBacktest(records);
+  const status = validation.evaluateModelValidationStatus({
+    dataOrigin: "REAL",
+    provenanceVerified: records.every((record) => record.provenance?.verification === "CHECKSUM_MATCHED"),
+    realMatches: records.length,
+    evaluated: backtest.dixonColes.evaluated,
+    leaguesCovered: new Set(records.map((record) => Number(record.leagueId))).size,
+    brier1X2: backtest.dixonColes.brier1X2,
+    logLoss1X2: backtest.dixonColes.logLoss1X2
+  });
+
+  const metric = (value) => (Number.isFinite(value) ? value.toFixed(4) : "N/D");
+  container.innerHTML = `
+    <div class="historical-metrics">
+      <span><b>${backtest.dixonColes.evaluated}</b> predicciones</span>
+      <span>Brier <b>${metric(backtest.dixonColes.brier1X2)}</b></span>
+      <span>Log-Loss <b>${metric(backtest.dixonColes.logLoss1X2)}</b></span>
+      <span>ECE <b>${metric(backtest.dixonColes.ece1X2)}</b></span>
+    </div>
+    <p class="historical-status ${status.isModelValidated ? "is-valid" : "is-invalid"}">${esc(status.label)}</p>
+    <ul class="historical-seasons">${status.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`;
 });
 
 const fixturesListEl = $("#fixtures-list");
@@ -957,5 +1140,5 @@ function refreshDerivedPanels() {
 }
 
 window.addEventListener("axiom:analytics-ready", refreshDerivedPanels);
-window.addEventListener("axiom:history-ready", refreshDerivedPanels);
+window.addEventListener("axiom:history-ready", () => { refreshHistoricalViews(); });
 refreshDerivedPanels();

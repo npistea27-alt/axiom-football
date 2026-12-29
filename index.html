@@ -195,15 +195,39 @@
         </div>
         <section id="model-quality-container" class="model-quality-container"></section>
         <article class="panel integration-panel historical-import-panel">
-          <div class="eyebrow">DATOS HISTÓRICOS REALES</div><h3>Importar resultados finalizados</h3>
-          <p>JSON de API-Football (<code>response</code>) o registros AXIOM con fixtureId, leagueId, season, date, homeTeamId, awayTeamId, homeGoals, awayGoals, status y dataSource REAL. Solo ligas soportadas y estados FT/AET/PEN.</p>
+          <div class="eyebrow">DATOS HISTÓRICOS</div><h3>Importación manual de históricos</h3>
+          <p>Tres formatos, siempre desde un archivo local: exportación de API-Football (<code>response</code>), registros canónicos AXIOM (<code>[]</code> o <code>{ records: [] }</code>) y CSV con cabeceras configurables. La importación se previsualiza antes de guardar y no envía nada a internet.</p>
           <form id="historical-import-form">
-            <label class="historical-file-label">Archivo JSON<input id="historical-json-file" type="file" accept=".json,application/json" required></label>
-            <label class="historical-confirm-label"><input id="historical-source-confirm" type="checkbox" required> Confirmo que el archivo procede de datos reales de API-Football y conserva los IDs originales.</label>
-            <div class="form-actions"><button class="primary-btn" type="submit">Validar e importar históricos</button><button class="secondary-btn" id="historical-clear-btn" type="button">Borrar históricos locales</button></div>
+            <label class="historical-file-label">Archivo JSON o CSV<input id="historical-json-file" type="file" accept=".json,.csv,application/json,text/csv" required></label>
+            <div class="historical-import-options">
+              <label>Formato<select id="historical-format">
+                <option value="AUTO" selected>Detectar automáticamente</option>
+                <option value="API_FOOTBALL">API-Football (response)</option>
+                <option value="CANONICAL">Registros AXIOM</option>
+                <option value="CSV">CSV</option>
+              </select></label>
+              <label>Separador CSV<select id="historical-csv-delimiter">
+                <option value="" selected>Automático</option>
+                <option value=",">Coma (,)</option>
+                <option value=";">Punto y coma (;)</option>
+                <option value="&#9;">Tabulador</option>
+              </select></label>
+            </div>
+            <label class="historical-confirm-label"><input id="historical-source-confirm" type="checkbox" required> Declaro que el archivo procede de datos reales y conserva los identificadores originales.</label>
+            <div class="form-actions">
+              <button class="primary-btn" type="submit">Previsualizar</button>
+              <button class="secondary-btn" id="historical-confirm-btn" type="button" disabled>Confirmar importación</button>
+              <button class="secondary-btn" id="historical-cancel-btn" type="button" disabled>Cancelar</button>
+              <button class="secondary-btn" id="historical-clear-btn" type="button">Borrar históricos locales</button>
+            </div>
           </form>
-          <p id="historical-import-status" class="historical-import-status" aria-live="polite">Sin históricos importados. Se guardan solo en este navegador.</p>
-          <div class="security-note">La casilla es una declaración del usuario, no una verificación criptográfica. AXIOM valida esquema, IDs, resultados, estados y duplicados; no certifica la autenticidad del archivo. El modelo no queda validado automáticamente.</div>
+          <p id="historical-import-status" class="historical-import-status" aria-live="polite">Sin históricos importados. Se guardan solo en este dispositivo.</p>
+          <div id="historical-preview" class="historical-preview" hidden></div>
+          <div id="historical-summary" class="historical-summary" aria-live="polite"></div>
+          <div id="historical-integrity" class="historical-integrity" aria-live="polite"></div>
+          <div class="form-actions"><button class="secondary-btn" id="historical-backtest-btn" type="button">Calcular backtest local</button></div>
+          <div id="historical-backtest" class="historical-backtest" aria-live="polite"></div>
+          <div class="security-note">La casilla es una declaración del usuario. AXIOM valida esquema, IDs, fechas, resultados, estados, duplicados y conflictos de calendario, y calcula un SHA-256 del contenido, pero no certifica la autenticidad del archivo. Los datos importados quedan como procedencia no verificada y el modelo no se declara validado automáticamente.</div>
         </article>
         <article class="panel integration-panel">
           <div class="eyebrow">PLAN DE INTEGRACIÓN SEGURA</div><h3>Qué falta para activar el análisis autónomo</h3>
@@ -227,12 +251,18 @@
     import { getMatchHistoryInputs } from "./engine/historical-store.js";
     import { normalizeApiFixture } from "./engine/historical-ingestion.js";
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
+    import { applyImport, buildImportManifests, buildImportPreview, summarizeProvenance } from "./engine/manual-import.js";
+    import { createBrowserDatasetStore } from "./engine/dataset-store.js";
+    import { runWalkForwardBacktest } from "./engine/backtest.js";
+    import { evaluateModelValidationStatus } from "./engine/model-validation.js";
     import { MIN_SAMPLE_MATCHES } from "./engine/dixon-coles.js";
     import { summarizeDashboardMetrics } from "./engine/dashboard-metrics.js";
     import { compareOdds, parseOddsLines } from "./engine/odds-comparison.js";
     import { attachOpponentStrength, computeTeamRatings } from "./engine/team-strength.js";
     window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics, parseOddsLines, compareOdds, computeTeamRatings, attachOpponentStrength };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
+    window.AXIOM_IMPORT = { applyImport, buildImportManifests, buildImportPreview, summarizeProvenance, createBrowserDatasetStore };
+    window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));
   </script>

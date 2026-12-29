@@ -120,6 +120,12 @@ pass 164
 fail 0
 ```
 
+## Importación manual
+
+La PWA puede cargar históricos desde archivos locales (API-Football, canónicos
+AXIOM y CSV) con vista previa, informe de aceptados/rechazados/duplicados,
+idempotencia y almacenamiento en IndexedDB. Ver `docs/importacion-historica.md`.
+
 ## Pendiente (E4–E5, requieren autorización)
 
 1. Ingesta real de 1 liga × 1 temporada (~19–38 solicitudes estimadas).
