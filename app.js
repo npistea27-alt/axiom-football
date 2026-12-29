@@ -596,6 +596,22 @@ $("#manual-analysis-form")?.addEventListener("submit",e=>{e.preventDefault();con
 el.innerHTML='<article class="manual-result-card"><div class="panel-head"><div><div class="eyebrow">PROYECCIÓN ESTADÍSTICA</div><h3>'+esc(r.home)+' vs '+esc(r.away)+'</h3><small>'+esc(r.league||"Competición no especificada")+' · '+r.sample+' partidos por equipo</small></div><span class="tag warning">NO VALIDADO</span></div><div class="manual-xg-grid"><div><small>Goles esperados local</small><b>'+r.lh.toFixed(2)+'</b></div><div><small>Goles esperados visitante</small><b>'+r.la.toFixed(2)+'</b></div></div><h4>Probabilidades 1X2</h4><div class="manual-prob-list">'+rows.map(x=>'<div><span>'+esc(x[0])+'</span><b>'+r.pct(x[1])+'</b></div>').join("")+'</div><h4>Mercados de goles</h4><div class="manual-prob-list"><div><span>Más de 2.5 goles</span><b>'+r.pct(r.pO)+'</b></div><div><span>Ambos marcan</span><b>'+r.pct(r.pB)+'</b></div></div><h4>Marcadores más probables</h4><p>'+r.top.map(x=>'<b>'+x.score+'</b> ('+r.pct(x.p)+')').join(" · ")+'</p><div class="notice"><span>ⓘ</span><div><b>Lectura AXIOM: '+esc(r.best[0])+' es el resultado más probable ('+r.pct(r.best[1])+').</b><p>Poisson con ajuste de localía y regresión a promedios base (1.35 goles local / 1.10 visitante). Usa los promedios que introdujiste; no se verifican automáticamente. Sin cuotas reales, alineaciones ni validación histórica: no es recomendación de apuesta.</p></div></div></article>';
 }catch(err){el.innerHTML='<p class="bet-feedback error">'+esc(err.message)+'</p>';}});
 
+$("#market-analysis-form")?.addEventListener("submit",e=>{
+ e.preventDefault(); const el=$("#market-analysis-result");
+ try {
+  const r=runManualAnalysis(Object.fromEntries(new FormData(e.currentTarget).entries()));
+  const pct=n=>(n*100).toFixed(1)+"%";
+  const over15=1-(poissonProb(r.lh+r.la,0)+poissonProb(r.lh+r.la,1));
+  const over35=1-[0,1,2,3].reduce((sum,g)=>sum+poissonProb(r.lh+r.la,g),0);
+  const under25=1-r.pO, homeOrDraw=r.pH+r.pD, awayOrDraw=r.pA+r.pD;
+  const lines=[
+   ["Victoria local",r.pH],["Empate",r.pD],["Victoria visitante",r.pA],
+   ["Doble oportunidad 1X",homeOrDraw],["Doble oportunidad X2",awayOrDraw],
+   ["Más de 1.5 goles",over15],["Más de 2.5 goles",r.pO],["Menos de 2.5 goles",under25],["Más de 3.5 goles",over35],["Ambos marcan: Sí",r.pB],["Ambos marcan: No",1-r.pB]
+  ];
+  el.innerHTML='<article class="manual-result-card"><div class="panel-head"><div><div class="eyebrow">RESULTADO DE EVALUACIÓN</div><h3>'+esc(r.home)+' vs '+esc(r.away)+'</h3><small>'+esc(r.league||"Competición no especificada")+' · muestra '+r.sample+' por equipo</small></div><span class="tag warning">NO VALIDADO · SIN CUOTAS</span></div><div class="manual-xg-grid"><div><small>xG local estimado</small><b>'+r.lh.toFixed(2)+'</b></div><div><small>xG visitante estimado</small><b>'+r.la.toFixed(2)+'</b></div></div><h4>Mercados evaluados · probabilidad del modelo</h4><div class="manual-prob-list">'+lines.map(x=>'<div><span>'+esc(x[0])+'</span><b>'+pct(x[1])+'</b></div>').join("")+'</div><h4>Mercados no evaluables</h4><p class="subtle">Córners, tarjetas, tiros, goleadores y asistencias: faltan estadísticas específicas de equipos, árbitro y jugadores. Hándicaps asiáticos/europeos requieren línea y cuota verificables para evaluar valor.</p><div class="notice"><span>⚑</span><div><b>Conclusión: probabilidades, no apuestas aprobadas.</b><p>Sin cuotas actuales verificables no se calcula EV ni se declara valor. El modelo usa Poisson con ajuste de localía y regresión a promedios base; es experimental y no está validado históricamente.</p></div></div></article>';
+ } catch(err){el.innerHTML='<p class="bet-feedback error">'+esc(err.message)+'</p>';}
+});
 function renderSelectedMatchAnalysis(fixture) {
   const container = $("#match-analysis-container");
   if (!container || !fixture) return;

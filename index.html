@@ -118,6 +118,17 @@
           <article class="market-card"><b>Jugador</b><span>Tiros · tiros a puerta · goleador · asistencias</span><small>Minutos, titularidad y función táctica</small></article>
           <article class="market-card"><b>Otros</b><span>Faltas y estadísticas individuales</span><small>Solo con cobertura fiable y suficiente</small></article>
         </div>
+        <section class="panel manual-analysis-panel" aria-labelledby="market-analysis-title">
+          <div class="panel-head"><div><div class="eyebrow">EVALUADOR MULTIMERCADO</div><h3 id="market-analysis-title">Analizar mercados del partido</h3></div><span class="tag warning">MODELO EXPERIMENTAL</span></div>
+          <p class="subtle">Introduce promedios reales recientes. Se activan 1X2, doble oportunidad, goles y ambos marcan. Hándicaps se derivan de la distribución Poisson; córners, tarjetas y jugador quedan pendientes porque requieren datos específicos.</p>
+          <form id="market-analysis-form" class="form-grid">
+            <label>Equipo local<input name="home" required maxlength="60" placeholder="Ej. Arsenal"></label><label>Equipo visitante<input name="away" required maxlength="60" placeholder="Ej. Chelsea"></label>
+            <label>Local: goles marcados / partido<input name="homeFor" type="number" min="0" max="8" step="0.01" required placeholder="1.80"></label><label>Local: goles recibidos / partido<input name="homeAgainst" type="number" min="0" max="8" step="0.01" required placeholder="0.90"></label>
+            <label>Visitante: goles marcados / partido<input name="awayFor" type="number" min="0" max="8" step="0.01" required placeholder="1.40"></label><label>Visitante: goles recibidos / partido<input name="awayAgainst" type="number" min="0" max="8" step="0.01" required placeholder="1.30"></label>
+            <label>Partidos usados por equipo<input name="sample" type="number" min="1" max="30" step="1" value="5" required></label><label>Competición (opcional)<input name="league" maxlength="60" placeholder="Ej. Premier League"></label>
+            <div class="form-actions wide"><button class="primary-btn" type="submit">Evaluar mercados <span>→</span></button></div>
+          </form><div id="market-analysis-result" aria-live="polite"></div>
+        </section>
         <div class="notice"><span>⚑</span><div><b>Regla de abstención</b><p>Un mercado sin estadísticas específicas, cuota verificable o contexto suficiente no se fuerza: se marca como no evaluable o revisión pendiente.</p></div></div>
       </section>
 
