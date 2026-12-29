@@ -1,0 +1,49 @@
+====================================================
+AXIOM FOOTBALL V1 — INSTRUCCIONES DE USO E INSTALACIÓN
+====================================================
+
+Este paquete contiene la aplicación web/PWA completa de AXIOM FOOTBALL V1,
+lista para funcionar de forma independiente fuera de Antigravity.
+
+----------------------------------------------------
+OPCIÓN 1: USO EN WINDOWS / MAC / LINUX (CON PROXY LOCAL)
+----------------------------------------------------
+1. Descomprime AXIOM_FOOTBALL_V1.zip en una carpeta fija (ej. C:\AXIOM_FOOTBALL).
+2. Asegúrate de tener Node.js instalado (https://nodejs.org, versión LTS).
+3. Abre una terminal en esa carpeta y ejecuta:
+   node dev-proxy.mjs
+4. Abre tu navegador (Chrome o Edge) en:
+   http://127.0.0.1:8080
+5. Para instalarla como app en Windows:
+   - En Chrome o Edge, haz clic en el icono "Instalar AXIOM FOOTBALL" en la
+     barra de direcciones (o Menú -> Aplicaciones -> Instalar este sitio como aplicación).
+
+Nota: dev-proxy.mjs escucha exclusivamente en 127.0.0.1:8080 y reenvía solo
+/api/health y /api/fixtures al Worker de staging. No requiere claves API locales.
+
+----------------------------------------------------
+OPCIÓN 2: PUBLICACIÓN WEB (ANDROID / iOS / WINDOWS)
+----------------------------------------------------
+La carpeta está lista para publicarse como sitio estático (sin paso de build) en:
+- GitHub Pages (https://npistea27-alt.github.io/...)
+- Cloudflare Pages
+- Netlify
+
+Nota sobre CORS: El Worker de staging actual autoriza el origen
+https://npistea27-alt.github.io/.
+
+Para instalar en Android desde la URL publicada:
+1. Abre la URL en Google Chrome.
+2. Toca el menú (⋮) -> "Instalar aplicación" o "Añadir a pantalla de inicio".
+
+----------------------------------------------------
+ESTADO ACTUAL DE LOS DATOS (TRANSPARENCIA V1)
+----------------------------------------------------
+- Worker staging: Conectado (calendario real de 24h en caché KV).
+- Históricos reales: No cargados todavía (data/historical/manifest.json = 0.0.0-empty).
+- Cuotas verificables: No conectadas.
+- Validación del modelo: MODELO NO VALIDADO (se muestra SIN APUESTA cuando faltan datos).
+- Registro y seguimiento: Persistente en localStorage de tu dispositivo (incluye
+  botón "Registrar análisis en seguimiento" en cada partido y exportación JSON).
+
+No se incluyen secretos ni claves API en este paquete.
