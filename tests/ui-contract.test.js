@@ -60,6 +60,27 @@ test("los recursos precargados por el service worker existen", () => {
   assert.deepEqual(missing, []);
 });
 
+test("el service worker precarga el cierre transitivo de módulos de la app", () => {
+  const coreBlock = sw.match(/const CORE = \[([\s\S]*?)\];/);
+  const entries = new Set([...coreBlock[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]));
+
+  const seen = new Set();
+  const queue = ["app.js", "pwa-analytics.js", "index.html"];
+  while (queue.length) {
+    const file = queue.shift();
+    if (seen.has(file) || !existsSync(join(ROOT, file))) continue;
+    seen.add(file);
+    const source = read(file);
+    const dir = dirname(file);
+    for (const match of source.matchAll(/from "(\.\/[^"]+)"/g)) {
+      queue.push(join(dir, match[1]).split("\\").join("/"));
+    }
+  }
+
+  const missing = [...seen].filter((file) => file !== "index.html" && !entries.has(`./${file}`));
+  assert.deepEqual(missing, [], "todo módulo importado debe estar en CORE para funcionar offline");
+});
+
 test("la navegación usa pushState y responde a popstate", () => {
   assert.match(app, /if \(historyMode === "push"\) history\.pushState\(null, "", `#\$\{name\}`\)/);
   assert.match(app, /else if \(historyMode === "replace"\) history\.replaceState\(null, "", `#\$\{name\}`\)/);
@@ -101,4 +122,9 @@ test("la hoja de estilos define el token de superficie y áreas seguras", () => 
   assert.match(styles, /--surface\s*:\s*var\(--panel\)/);
   assert.ok(styles.includes("safe-area-inset-bottom"));
   assert.ok(styles.includes("safe-area-inset-top"));
+});
+
+test("la tarjeta de mercado muestra la muestra por equipo cuando no hay total", () => {
+  assert.match(app, /Number\.isFinite\(Number\(sample\.home\)\)/, "debe contemplar sample.home/sample.away");
+  assert.doesNotMatch(app, /Muestra: \$\{Number\(sample\.matches\) \|\| 0\}/, "no puede mostrar 0 partidos con datos disponibles");
 });

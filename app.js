@@ -1215,6 +1215,29 @@ function reportTeamCard(team, role) {
   </article>`;
 }
 
+function blockedBanner(report) {
+  if (!report.blocked) return "";
+  const records = report.traceability?.records ?? {};
+  return `<div class="report-blocked" role="alert">
+      <b>Datos mezclados: informe bloqueado</b>
+      <p>Hay ${esc(String(records.test ?? 0))} registros de prueba y ${esc(String(records.real ?? 0))} reales en la ventana del partido. El motor no publica probabilidades ni EV mientras convivan.</p>
+      <p class="subtle tiny">Excluye los registros sintéticos (Sistema → Borrar históricos locales y vuelve a importar solo el archivo real) y genera el informe otra vez.</p>
+    </div>`;
+}
+
+function traceabilityBlock(report) {
+  const trace = report.traceability;
+  if (!trace) return "";
+  const manifest = trace.manifest
+    ? `manifiesto <b>${esc(String(trace.manifest.id))}</b> · ${esc(String(trace.manifest.fixtures ?? "?"))} partidos · ${esc(String(trace.manifest.status ?? "?"))} · <code>${esc(String(trace.manifest.checksum ?? "sin checksum").slice(0, 19))}…</code>`
+    : "sin manifiesto de importación";
+  return `<div class="report-trace">
+      <span class="tag neutral">${esc(trace.modeLabel)}</span>
+      <span class="tag ${trace.records.test > 0 ? "warning" : "neutral"}">usados ${esc(String(trace.records.used))} · excluidos ${esc(String(trace.records.excluded))}</span>
+      <p class="subtle tiny">Procedencia declarada: ${esc(report.provenance.label)}. Registros considerados ${esc(String(trace.records.considered))} (reales ${esc(String(trace.records.real))}, prueba ${esc(String(trace.records.test))}). ${manifest}.</p>
+    </div>`;
+}
+
 function renderMatchReport(report) {
   const output = $("#match-report-output");
   if (!output) return;
@@ -1229,6 +1252,8 @@ function renderMatchReport(report) {
     : "";
   const competition = report.leagueId ? `Liga ${report.leagueId}` : "Todas las competiciones";
   const h2h = report.headToHead;
+  const reference = report.reference ?? { utcLabel: report.referenceDate, zoneLabel: null };
+  const referenceLabel = reference.zoneLabel ? `${reference.zoneLabel} · ${reference.utcLabel}` : reference.utcLabel;
 
   const families = report.families
     .map((family) => {
@@ -1259,11 +1284,13 @@ function renderMatchReport(report) {
     <div class="report-head">
       <div>
         <h4>${esc(report.teams.home.name)} vs ${esc(report.teams.away.name)}</h4>
-        <p class="subtle tiny">${esc(competition)} · referencia ${esc(report.referenceDate.slice(0, 10))}</p>
+        <p class="subtle tiny">${esc(competition)} · kickoff ${esc(referenceLabel)}</p>
       </div>
       <span class="tag ${provenanceTone}">${esc(report.provenance.label)}</span>
     </div>
+    ${blockedBanner(report)}
     ${notes}
+    ${traceabilityBlock(report)}
     <div class="report-data-grid">
       ${reportTeamCard(report.teams.home, "local")}
       ${reportTeamCard(report.teams.away, "visitante")}
@@ -1315,16 +1342,29 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
   }
 
   const dateValue = $("#report-date")?.value;
-  const referenceDate = dateValue ? new Date(`${dateValue}T23:59:59.999Z`).toISOString() : new Date().toISOString();
+  const timeValue = $("#report-time")?.value || "12:00";
+  const timeZone = $("#report-zone")?.value || window.AXIOM_TIME?.DEFAULT_TIME_ZONE || "America/Bogota";
+  const kickoff = dateValue
+    ? window.AXIOM_TIME?.zonedDateTimeToUtc?.({ date: dateValue, time: timeValue, timeZone })
+    : new Date().toISOString();
+
+  if (!kickoff) {
+    if (status) status.textContent = "Revisa fecha, hora y zona horaria: no se pudo calcular el kickoff.";
+    matchReport = null;
+    renderMatchReport(null);
+    return;
+  }
 
   try {
     matchReport = reportApi.buildMatchReport({
       dataset,
       homeTeamId,
       awayTeamId,
-      referenceDate,
+      kickoff,
+      timeZone,
       leagueId: $("#report-competition")?.value || null,
-      cardSettlement: $("#report-settlement")?.value || "STANDARD"
+      cardSettlement: $("#report-settlement")?.value || "STANDARD",
+      manifests: window.AXIOM_IMPORT_STATE?.manifests || []
     });
   } catch (error) {
     matchReport = null;
@@ -1334,8 +1374,10 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
 
   const summary = matchReport.evaluation?.summary ?? { available: 0, insufficient: 0 };
   if (status) {
-    status.textContent = `Informe listo: ${summary.available} mercados con datos y ${summary.insufficient} con datos insuficientes. ${matchReport.provenance.label}.`;
-    status.dataset.tone = summary.available > 0 ? "" : "warning";
+    status.textContent = matchReport.blocked
+      ? "Informe bloqueado: hay datos reales y de prueba mezclados; no se publican probabilidades ni EV."
+      : `Informe listo: ${summary.available} mercados con datos y ${summary.insufficient} con datos insuficientes. ${matchReport.provenance.label}.`;
+    status.dataset.tone = matchReport.blocked || summary.available === 0 ? "warning" : "";
   }
   renderMatchReport(matchReport);
 });
@@ -1411,13 +1453,18 @@ function renderMarketCard(market) {
 
   const sample = market.sample || {};
   const coverage = Math.round((Number(sample.coverage) || 0) * 100);
+  const sampleMatches = Number.isFinite(Number(sample.matches))
+    ? Number(sample.matches)
+    : Number.isFinite(Number(sample.home)) || Number.isFinite(Number(sample.away))
+      ? `${Number(sample.home) || 0}+${Number(sample.away) || 0}`
+      : 0;
   return `<article class="market-result-card">
     <div class="market-result-head"><b>${esc(market.label)}</b>${confidenceBadge(market.confidence)}</div>
     <table class="market-table">
       <thead><tr><th>Selección</th><th>Prob.</th><th>Cuota justa</th><th>Tu cuota</th><th>EV</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <p class="market-meta">Modelo: ${esc(market.model)} · Muestra: ${Number(sample.matches) || 0} partidos · Cobertura: ${coverage}% · ${esc(market.validation?.status || "NO_VALIDADO")}</p>
+    <p class="market-meta">Modelo: ${esc(market.model)} · Muestra: ${esc(String(sampleMatches))} partidos · Cobertura: ${coverage}% · ${esc(market.validation?.status || "NO_VALIDADO")}</p>
   </article>`;
 }
 

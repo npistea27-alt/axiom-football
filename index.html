@@ -87,12 +87,25 @@
         <div class="section-heading"><div><div class="eyebrow">AGENDA DE COMPETICIONES</div><h3>Partidos próximos</h3></div><span class="tag neutral">PRÓXIMAS 24 H</span></div>
         <section class="panel match-report-panel" aria-labelledby="match-report-title">
           <div class="panel-head"><div><div class="eyebrow">FLUJO GUIADO</div><h3 id="match-report-title">Informe de partido</h3></div><span class="tag warning">MODELO NO VALIDADO</span></div>
-          <p class="subtle">Elige dos equipos de tus históricos, la competición y la fecha. Solo se evalúan los mercados con muestra suficiente; el resto se abstiene y explica qué importar.</p>
+          <p class="subtle">Elige dos equipos de tus históricos, la competición y el kickoff (fecha, hora y zona). Solo se evalúan los mercados con muestra suficiente; el resto se abstiene y explica qué importar. La referencia es la hora de inicio: ningún partido que empiece en ese instante cuenta como histórico.</p>
           <form id="match-report-form" class="form-grid">
             <label>Equipo local<input id="report-home" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 1"></label>
             <label>Equipo visitante<input id="report-away" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 5"></label>
             <label>Competición<select id="report-competition"><option value="">Todas las competiciones</option></select></label>
             <label>Fecha del partido<input id="report-date" type="date"></label>
+            <label>Hora de inicio (zona)<input id="report-time" type="time" value="12:00"></label>
+            <label>Zona horaria
+              <select id="report-zone">
+                <option value="America/Bogota">Colombia (America/Bogota)</option>
+                <option value="Europe/London">Reino Unido (Europe/London)</option>
+                <option value="Europe/Madrid">España (Europe/Madrid)</option>
+                <option value="America/New_York">Nueva York (America/New_York)</option>
+                <option value="America/Mexico_City">México (America/Mexico_City)</option>
+                <option value="America/Argentina/Buenos_Aires">Argentina (America/Argentina/Buenos_Aires)</option>
+                <option value="America/Sao_Paulo">Brasil (America/Sao_Paulo)</option>
+                <option value="UTC">UTC</option>
+              </select>
+            </label>
             <label>Liquidación de tarjetas
               <select id="report-settlement">
                 <option value="STANDARD" selected>Amarilla 1 · roja 1</option>
@@ -309,6 +322,7 @@
     import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
     import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
     import { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS } from "./engine/match-report.js";
+    import { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc } from "./engine/time-zone.js";
     import { validateFamily } from "./engine/family-validation.js";
     import { createBrowserDatasetStore } from "./engine/dataset-store.js";
     import { runWalkForwardBacktest } from "./engine/backtest.js";
@@ -322,6 +336,7 @@
     window.AXIOM_IMPORT = { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance, createBrowserDatasetStore };
     window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
     window.AXIOM_REPORT = { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS };
+    window.AXIOM_TIME = { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));
