@@ -170,7 +170,7 @@
           <article class="class-card none"><div class="class-symbol">—</div><b>SIN APUESTA</b><p>Ningún mercado supera el umbral de evidencia y valor. La abstención es una decisión válida.</p></article>
           <article class="class-card review"><div class="class-symbol">◷</div><b>REVISIÓN PENDIENTE</b><p>Falta información crítica. La selección no se confirma hasta la revisión T−30 con alineaciones oficiales.</p></article>
         </div>
-        <article class="panel formula-panel"><div class="eyebrow">FILTROS MATEMÁTICOS</div><h3>Reglas de aprobación</h3><div class="formula-list"><div><span>Cuota justa</span><code>(1 − devolución) / P</code></div><div><span>Cuota mínima de seguridad</span><code>1.05 × (1 − devolución) / P</code></div><div><span>Valor esperado</span><code>(P × cuota) − (1 − devolución)</code></div></div><p class="subtle">P = probabilidad de ganar, entre 0 y 1. devolución = probabilidad de que la apuesta se devuelva: 0 en 1X2 y en líneas .5, mayor que 0 en líneas enteras. Con devolución 0 las fórmulas vuelven a 1 / P y (P × cuota) − 1. Una cuota de consenso no se considera cuota ejecutable. Sin cuota verificable: SIN CUOTA — NO APROBADA.</p></article>
+        <article class="panel formula-panel"><div class="eyebrow">FILTROS MATEMÁTICOS</div><h3>Reglas de aprobación</h3><div class="formula-list"><div><span>Cuota justa</span><code>(1 − P_devolución) / P_ganar</code></div><div><span>Cuota mínima de seguridad</span><code>1.05 × (1 − P_devolución) / P_ganar</code></div><div><span>Valor esperado</span><code>(P_ganar × cuota) − (1 − P_devolución)</code></div></div><p class="subtle">P_ganar = probabilidad de ganar y P_devolución = probabilidad de que la apuesta se devuelva, ambas entre 0 y 1. P_devolución es 0 en 1X2 y en líneas .5, y mayor que 0 en líneas enteras. Con P_devolución = 0 las fórmulas vuelven a 1 / P_ganar y (P_ganar × cuota) − 1. La devolución no se publica como selección. Una cuota de consenso no se considera cuota ejecutable. Sin cuota verificable: SIN CUOTA — NO APROBADA.</p></article>
       </section>
 
       <section class="view" id="view-seguimiento">
@@ -286,7 +286,7 @@
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
     import { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance } from "./engine/manual-import.js";
     import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
-    import { CARD_SETTLEMENT_PROFILES } from "./engine/market-models.js";
+    import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
     import { validateFamily } from "./engine/family-validation.js";
     import { createBrowserDatasetStore } from "./engine/dataset-store.js";
     import { runWalkForwardBacktest } from "./engine/backtest.js";
@@ -298,7 +298,7 @@
     window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics, parseOddsLines, compareOdds, computeTeamRatings, attachOpponentStrength };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.AXIOM_IMPORT = { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance, createBrowserDatasetStore };
-    window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily };
+    window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));

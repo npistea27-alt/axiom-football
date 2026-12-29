@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { applyOdds, evaluateMarkets } from "../engine/market-catalog.js";
+import { expectedValue, fairOdds } from "../engine/market-models.js";
 import { validateFamily } from "../engine/family-validation.js";
 import { buildStatsDataset } from "./helpers/stats-dataset.js";
 
@@ -194,5 +195,46 @@ test("cobertura baja impide la confianza alta y queda explicada", () => {
   for (const market of corners.markets.filter((entry) => entry.available)) {
     assert.notEqual(market.confidence.level, "ALTA");
     assert.ok(market.confidence.reasons.some((reason) => /cobertura/i.test(reason)));
+  }
+});
+
+test("cuota justa y valor esperado usan la misma regla de liquidación", () => {
+  const dataset = buildStatsDataset({ matches: 60, withPlayers: true });
+  for (const cardSettlement of ["STANDARD", "RED_DOUBLE", "YELLOW_ONLY"]) {
+    const evaluation = evaluate(dataset, {
+      cardSettlement,
+      lines: { cornersTotal: [9], cardsTotal: [4], cornersHandicap: [0] }
+    });
+    let checked = 0;
+    for (const family of evaluation.families) {
+      for (const market of family.markets.filter((entry) => entry.available)) {
+        for (const selection of market.probabilities) {
+          const push = selection.push || 0;
+          const label = `${cardSettlement} ${market.id} ${selection.label}`;
+          assert.ok(Math.abs(fairOdds(selection.probability, push) - selection.fairOdds) < 1e-12, label);
+          assert.ok(
+            Math.abs(expectedValue(selection.probability, selection.fairOdds, push)) < 1e-12,
+            `el EV en la cuota justa debe ser cero: ${label}`
+          );
+          checked += 1;
+        }
+      }
+    }
+    assert.ok(checked > 20, `se esperaban selecciones que auditar, se revisaron ${checked}`);
+  }
+});
+
+test("toda abstención declara el motivo concreto de la falta de datos", () => {
+  const dataset = buildStatsDataset({ matches: 20, withPlayers: false });
+  const evaluation = evaluate(dataset, { cardSettlement: "STANDARD" });
+  const unavailable = evaluation.families.flatMap((family) =>
+    family.markets.filter((market) => !market.available).map((market) => ({ family: family.id, market }))
+  );
+  assert.ok(unavailable.length > 0, "el escenario debe producir abstenciones");
+  for (const { family, market } of unavailable) {
+    assert.equal(typeof market.reason, "string", `${family}/${market.id} sin motivo`);
+    assert.ok(market.reason.length > 12, `${family}/${market.id}: motivo demasiado corto`);
+    assert.match(market.reason, /insuficiente|no hay|sin /i, `${family}/${market.id}: «${market.reason}»`);
+    assert.deepEqual(market.probabilities, [], `${family}/${market.id} no debe publicar probabilidades`);
   }
 });

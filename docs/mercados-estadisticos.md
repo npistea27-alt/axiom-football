@@ -115,6 +115,9 @@ EV(cuota)   = p_ganar × cuota − (1 − p_devolver)
 Con `p_devolver = 0` las fórmulas vuelven a `1 / p` y `p × cuota − 1`. En una
 línea .5 nunca hay devolución.
 
+La vista Clasificación muestra las mismas fórmulas como `P_ganar` y
+`P_devolución`; `P_ganar = p_ganar` y `P_devolución = p_devolver`.
+
 La devolución no se publica como una selección apostable: aparece como nota en
 cada selección («devolución X%»). Antes se generaba una entrada «Exacto 9» con
 cuota justa `1 / p_devolver`, que era un mercado inexistente; se eliminó.

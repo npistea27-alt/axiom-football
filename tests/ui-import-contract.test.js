@@ -84,7 +84,8 @@ test("el motor de importación no hace llamadas de red", () => {
 });
 
 test("el service worker cachea los módulos nuevos y sube la versión", () => {
-  assert.match(sw, /axiom-football-shell-v13/);
+  const cacheVersion = Number(/axiom-football-shell-v(\d+)/.exec(sw)?.[1] || 0);
+  assert.ok(cacheVersion >= 13, `la caché debe ir por delante de v13, es v${cacheVersion}`);
   for (const file of [
     "./engine/manual-import.js",
     "./engine/dataset-store.js",
@@ -129,11 +130,19 @@ test("el panel declara la devolución y el perfil de tarjetas", () => {
 });
 
 test("las reglas de aprobación usan las fórmulas con devolución", () => {
-  assert.match(html, /<code>\(1 − devolución\) \/ P<\/code>/);
-  assert.match(html, /<code>1\.05 × \(1 − devolución\) \/ P<\/code>/);
-  assert.match(html, /<code>\(P × cuota\) − \(1 − devolución\)<\/code>/);
+  assert.match(html, /<code>\(1 − P_devolución\) \/ P_ganar<\/code>/);
+  assert.match(html, /<code>1\.05 × \(1 − P_devolución\) \/ P_ganar<\/code>/);
+  assert.match(html, /<code>\(P_ganar × cuota\) − \(1 − P_devolución\)<\/code>/);
   assert.doesNotMatch(html, /<code>1 \/ P<\/code>/, "no debe quedar la cuota justa antigua");
   assert.doesNotMatch(html, /<code>\(P × cuota\) − 1<\/code>/, "no debe quedar el EV antiguo");
+  assert.match(html, /La devolución no se publica como selección/);
+});
+
+test("la interfaz no reimplementa la fórmula del valor esperado", () => {
+  assert.match(html, /import \{[^}]*expectedValue, fairOdds[^}]*\} from "\.\/engine\/market-models\.js"/);
+  assert.match(html, /window\.AXIOM_MARKETS = \{[^}]*expectedValue, fairOdds[^}]*\}/);
+  assert.match(app, /engine\.expectedValue\(probability, odds, push\)/);
+  assert.doesNotMatch(app, /probability \* odds - 1/);
 });
 
 test("la liquidación de tarjetas explica la segunda amarilla", () => {

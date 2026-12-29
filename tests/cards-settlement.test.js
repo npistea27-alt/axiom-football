@@ -101,3 +101,31 @@ test("sin perfil explícito la validación de tarjetas sigue usando amarillas", 
   assert.equal(legacy.settlement, null);
   assert.ok(legacy.evaluated > 0);
 });
+
+test("la segunda amarilla se cuenta según lo que trae el archivo, no por heurística", () => {
+  const segundaAmarillaComoAmarillaYRoja = { yellowCards: 2, redCards: 1 };
+  const segundaAmarillaComoUnaSola = { yellowCards: 2, redCards: 0 };
+
+  assert.equal(settleCards(segundaAmarillaComoAmarillaYRoja, CARD_SETTLEMENT_PROFILES.STANDARD), 3);
+  assert.equal(settleCards(segundaAmarillaComoAmarillaYRoja, CARD_SETTLEMENT_PROFILES.RED_DOUBLE), 4);
+  assert.equal(settleCards(segundaAmarillaComoAmarillaYRoja, CARD_SETTLEMENT_PROFILES.YELLOW_ONLY), 2);
+
+  assert.equal(settleCards(segundaAmarillaComoUnaSola, CARD_SETTLEMENT_PROFILES.STANDARD), 2);
+  assert.equal(settleCards(segundaAmarillaComoUnaSola, CARD_SETTLEMENT_PROFILES.RED_DOUBLE), 2);
+  assert.equal(settleCards(segundaAmarillaComoUnaSola, CARD_SETTLEMENT_PROFILES.YELLOW_ONLY), 2);
+});
+
+test("mercados y validación aplican el mismo perfil de tarjetas", () => {
+  const dataset = buildStatsDataset({ matches: 80, withPlayers: false });
+  for (const profile of ["STANDARD", "RED_DOUBLE", "YELLOW_ONLY"]) {
+    const evaluation = evaluate(profile);
+    const cards = evaluation.families.find((family) => family.id === "CARDS");
+    const validation = validateFamily({ dataset, family: "CARDS", cardSettlement: profile });
+    assert.equal(evaluation.cardSettlement.applied, profile);
+    assert.equal(cards.coverage.settlement.id, profile);
+    assert.equal(validation.settlement.id, profile, "la validación debe liquidar con el mismo perfil");
+    for (const entry of cards.markets.filter((market) => market.settlement && market.settlement.id === profile)) {
+      assert.equal(entry.settlement.id, validation.settlement.id);
+    }
+  }
+});

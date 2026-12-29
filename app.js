@@ -1167,9 +1167,9 @@ function resolveTeamId(value, dataset) {
 }
 
 function marketEv(probability, odds, push = 0) {
-  if (!Number.isFinite(probability) || probability <= 0) return null;
-  if (!Number.isFinite(odds) || odds <= 1) return null;
-  return probability * odds - (1 - (Number.isFinite(push) ? push : 0));
+  const engine = window.AXIOM_MARKETS;
+  if (!engine || typeof engine.expectedValue !== "function") return null;
+  return engine.expectedValue(probability, odds, push);
 }
 
 function confidenceBadge(confidence) {
