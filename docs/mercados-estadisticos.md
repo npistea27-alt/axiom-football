@@ -245,3 +245,16 @@ tienen el dato:
   familia queda insuficiente.
 - Toda la estadística importada mantiene procedencia no verificada, así que el
   modelo global sigue **NO VALIDADO**.
+
+## Informe de partido
+
+La vista Partidos incluye un informe guiado: se eligen local, visitante,
+competición y fecha, y el informe muestra procedencia de los datos, forma
+reciente, goles y rendimiento local/visitante, historial entre ambos y los
+mercados evaluados por familia. Las familias sin muestra no publican
+probabilidades: listan el motivo y qué datos importar.
+
+El informe no reimplementa modelos; usa `evaluateMarkets` de
+`engine/market-catalog.js`. 1X2, goles y ambos marcan solo se calculan con
+registros `dataSource: "REAL"`, de modo que un histórico de prueba deja esa
+familia en 0 mercados y el informe lo explica.

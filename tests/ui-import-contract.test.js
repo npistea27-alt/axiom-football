@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync("index.html", "utf8");
 const app = readFileSync("app.js", "utf8");
+const matchReport = readFileSync("engine/match-report.js", "utf8");
 const sw = readFileSync("sw.js", "utf8");
 const css = readFileSync("styles.css", "utf8");
 const manualImport = readFileSync("engine/manual-import.js", "utf8");
@@ -152,4 +153,25 @@ test("la liquidación de tarjetas explica la segunda amarilla", () => {
   assert.match(html, /Segunda amarilla y liquidación/);
   assert.match(html, /cuenta 2 con «Amarilla 1 · roja 1», 3 con «Amarilla 1 · roja 2» y 1 con «Solo amarillas»/);
   assert.match(html, /Si tu casa liquida distinto/);
+});
+
+test("el informe de partido usa el motor existente y se declara no validado", () => {
+  assert.match(html, /id="match-report-form"/);
+  assert.match(html, /id="match-report-output"/);
+  assert.match(html, /id="report-teams"/);
+  assert.match(html, /import \{ buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS \} from "\.\/engine\/match-report\.js"/);
+  assert.match(html, /window\.AXIOM_REPORT = \{ buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS \}/);
+  assert.match(app, /reportApi\.buildMatchReport\(\{/);
+  assert.match(app, /Modelo <b>NO VALIDADO<\/b>/);
+  assert.doesNotMatch(app, /probabilidad garantizada|beneficio garantizado/i);
+});
+
+test("el service worker sirve también el módulo de informes", () => {
+  assert.match(sw, /"\.\/engine\/match-report\.js"/);
+});
+
+test("el motor de informes delega la evaluación en el catálogo de mercados", () => {
+  assert.match(matchReport, /import \{ evaluateMarkets \} from "\.\/market-catalog\.js"/);
+  assert.match(matchReport, /evaluateMarkets\(\{/);
+  assert.doesNotMatch(matchReport, /Math\.exp\(|poisson|dixon/i, "el informe no debe reimplementar modelos");
 });

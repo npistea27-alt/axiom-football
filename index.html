@@ -85,6 +85,27 @@
 
       <section class="view" id="view-partidos">
         <div class="section-heading"><div><div class="eyebrow">AGENDA DE COMPETICIONES</div><h3>Partidos próximos</h3></div><span class="tag neutral">PRÓXIMAS 24 H</span></div>
+        <section class="panel match-report-panel" aria-labelledby="match-report-title">
+          <div class="panel-head"><div><div class="eyebrow">FLUJO GUIADO</div><h3 id="match-report-title">Informe de partido</h3></div><span class="tag warning">MODELO NO VALIDADO</span></div>
+          <p class="subtle">Elige dos equipos de tus históricos, la competición y la fecha. Solo se evalúan los mercados con muestra suficiente; el resto se abstiene y explica qué importar.</p>
+          <form id="match-report-form" class="form-grid">
+            <label>Equipo local<input id="report-home" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 1"></label>
+            <label>Equipo visitante<input id="report-away" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 5"></label>
+            <label>Competición<select id="report-competition"><option value="">Todas las competiciones</option></select></label>
+            <label>Fecha del partido<input id="report-date" type="date"></label>
+            <label>Liquidación de tarjetas
+              <select id="report-settlement">
+                <option value="STANDARD" selected>Amarilla 1 · roja 1</option>
+                <option value="RED_DOUBLE">Amarilla 1 · roja 2</option>
+                <option value="YELLOW_ONLY">Solo amarillas</option>
+              </select>
+            </label>
+            <div class="form-actions wide"><button class="primary-btn" type="submit">Generar informe <span>→</span></button></div>
+          </form>
+          <datalist id="report-teams"></datalist>
+          <p id="match-report-status" class="historical-import-status" aria-live="polite">Selecciona un partido para generar el informe.</p>
+          <div id="match-report-output" aria-live="polite"></div>
+        </section>
         <div class="filter-row">
           <input id="fixture-search" type="search" placeholder="Buscar equipo o competición…" aria-label="Buscar partidos">
           <select id="competition-filter"><option value="">Todas las competiciones</option><option>Champions League</option><option>Premier League</option><option>LaLiga</option><option>Serie A</option><option>Bundesliga</option><option>Liga colombiana</option><option>Ligue 1</option><option>Copa Libertadores</option><option>Copa Sudamericana</option></select>
@@ -287,6 +308,7 @@
     import { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance } from "./engine/manual-import.js";
     import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
     import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
+    import { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS } from "./engine/match-report.js";
     import { validateFamily } from "./engine/family-validation.js";
     import { createBrowserDatasetStore } from "./engine/dataset-store.js";
     import { runWalkForwardBacktest } from "./engine/backtest.js";
@@ -299,6 +321,7 @@
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.AXIOM_IMPORT = { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance, createBrowserDatasetStore };
     window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
+    window.AXIOM_REPORT = { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));

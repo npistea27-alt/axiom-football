@@ -970,6 +970,7 @@ async function refreshHistoricalViews() {
   renderHistoricalSummary();
   renderSystemQualityPanel();
   updateDashboardMetrics();
+  refreshMatchReportOptions();
 }
 
 function renderHistoricalPreview(preview) {
@@ -1151,6 +1152,212 @@ const MARKET_FAMILY_TABS = [
 let statMarketsEvaluation = null;
 let statMarketsFamily = "RESULT";
 let pendingStatsPreview = null;
+
+let matchReport = null;
+
+function datasetTeamIndex(dataset) {
+  const teams = new Map();
+  for (const record of dataset) {
+    if (record.homeTeamId != null && record.homeTeamName) teams.set(Number(record.homeTeamId), record.homeTeamName);
+    if (record.awayTeamId != null && record.awayTeamName) teams.set(Number(record.awayTeamId), record.awayTeamName);
+  }
+  return new Map([...teams].sort((a, b) => String(a[1]).localeCompare(String(b[1]))));
+}
+
+function refreshMatchReportOptions() {
+  const dataset = readHistoricalDataset();
+  const list = $("#report-teams");
+  if (list) {
+    list.innerHTML = [...datasetTeamIndex(dataset)]
+      .map(([id, name]) => `<option value="${esc(name)}">${esc(String(id))}</option>`)
+      .join("");
+  }
+
+  const select = $("#report-competition");
+  if (select) {
+    const current = select.value;
+    const leagues = [...new Set(dataset.map((record) => Number(record.leagueId)).filter((id) => Number.isFinite(id) && id > 0))].sort(
+      (a, b) => a - b
+    );
+    select.innerHTML = `<option value="">Todas las competiciones</option>${leagues
+      .map((id) => `<option value="${id}">Liga ${id}</option>`)
+      .join("")}`;
+    select.value = leagues.some((id) => String(id) === current) ? current : "";
+  }
+
+  const date = $("#report-date");
+  if (date && !date.value) date.value = new Date().toISOString().slice(0, 10);
+}
+
+function reportFormChip(entry) {
+  const tone = entry.outcome === "W" ? "win" : entry.outcome === "L" ? "loss" : "draw";
+  const venue = entry.venue === "home" ? "vs" : "@";
+  const title = `${new Date(entry.date).toISOString().slice(0, 10)} ${venue} ${entry.opponent}: ${entry.goalsFor}-${entry.goalsAgainst}`;
+  return `<span class="report-form-chip is-${tone}" title="${esc(title)}">${entry.outcome}</span>`;
+}
+
+function reportTeamCard(team, role) {
+  const form = team.form.length
+    ? team.form.map(reportFormChip).join("")
+    : '<span class="subtle tiny">Sin partidos jugados</span>';
+  const average = (value) => (Number.isFinite(value) ? value.toFixed(2) : "—");
+  const split = team.venueSplit;
+  return `<article class="report-team-card">
+    <div class="report-team-head"><b>${esc(team.name)}</b><span class="tag neutral">${role}</span></div>
+    <div class="report-team-metrics">
+      <span><b>${team.matches}</b> partidos</span>
+      <span><b>${team.wins}</b>V · <b>${team.draws}</b>E · <b>${team.losses}</b>D</span>
+      <span>GF ${average(team.goalsFor)} · GC ${average(team.goalsAgainst)}</span>
+    </div>
+    <p class="report-split">En casa: ${split.home.matches} partidos, GF ${average(split.home.goalsFor)} · GC ${average(split.home.goalsAgainst)}</p>
+    <p class="report-split">Fuera: ${split.away.matches} partidos, GF ${average(split.away.goalsFor)} · GC ${average(split.away.goalsAgainst)}</p>
+    <div class="report-form">${form}</div>
+  </article>`;
+}
+
+function renderMatchReport(report) {
+  const output = $("#match-report-output");
+  if (!output) return;
+  if (!report) {
+    output.innerHTML = "";
+    return;
+  }
+
+  const provenanceTone = report.provenance.origin === "REAL" ? "green" : "warning";
+  const notes = report.notes.length
+    ? `<ul class="report-notes">${report.notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul>`
+    : "";
+  const competition = report.leagueId ? `Liga ${report.leagueId}` : "Todas las competiciones";
+  const h2h = report.headToHead;
+
+  const families = report.families
+    .map((family) => {
+      const availableMarkets = family.markets.filter((market) => market.available);
+      const insufficientMarkets = family.markets.filter((market) => !market.available);
+      const settlement = family.settlement?.id ? ` · tarjetas: ${family.settlement.label ?? family.settlement.id}` : "";
+      const body = availableMarkets.length
+        ? `<div class="report-market-grid">${availableMarkets.map(renderMarketCard).join("")}</div>`
+        : '<p class="subtle tiny">Ningún mercado de esta familia tiene muestra suficiente.</p>';
+      const missing = insufficientMarkets.length
+        ? `<details class="report-missing"><summary>${insufficientMarkets.length} mercados con datos insuficientes</summary><ul>${insufficientMarkets
+            .map(
+              (market) =>
+                `<li><b>${esc(market.label)}</b> — ${esc(market.reason || "Datos insuficientes.")}<br><span class="subtle tiny">${esc(
+                  market.importHint || ""
+                )}</span></li>`
+            )
+            .join("")}</ul></details>`
+        : "";
+      return `<details class="report-family" ${availableMarkets.length ? "open" : ""}>
+        <summary><b>${esc(family.label)}</b> · ${family.available}/${family.total} mercados con datos${esc(settlement)}</summary>
+        ${body}${missing}
+      </details>`;
+    })
+    .join("");
+
+  output.innerHTML = `
+    <div class="report-head">
+      <div>
+        <h4>${esc(report.teams.home.name)} vs ${esc(report.teams.away.name)}</h4>
+        <p class="subtle tiny">${esc(competition)} · referencia ${esc(report.referenceDate.slice(0, 10))}</p>
+      </div>
+      <span class="tag ${provenanceTone}">${esc(report.provenance.label)}</span>
+    </div>
+    ${notes}
+    <div class="report-data-grid">
+      ${reportTeamCard(report.teams.home, "local")}
+      ${reportTeamCard(report.teams.away, "visitante")}
+    </div>
+    <p class="report-h2h">Enfrentamientos registrados: <b>${h2h.matches}</b> · ${h2h.homeWins} victorias del local · ${h2h.draws} empates · ${h2h.awayWins} del visitante.</p>
+    <div class="report-families">${families || '<p class="subtle">Sin mercados evaluables.</p>'}</div>
+    <p class="report-disclaimer">Modelo <b>NO VALIDADO</b>: las probabilidades son estimaciones del histórico disponible y ninguna selección es garantía de beneficio. Las cuotas las introduces tú; sin cuota verificable no hay valor calculable.</p>`;
+}
+
+function reportMarketById(id) {
+  if (!matchReport?.evaluation) return null;
+  for (const family of matchReport.evaluation.families) {
+    const market = family.markets.find((entry) => entry.id === id);
+    if (market) return market;
+  }
+  return null;
+}
+
+$("#match-report-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const status = $("#match-report-status");
+  const dataset = readHistoricalDataset();
+  const reportApi = window.AXIOM_REPORT;
+
+  if (!reportApi?.buildMatchReport) {
+    if (status) status.textContent = "El módulo de informes no está disponible todavía.";
+    return;
+  }
+  if (dataset.length === 0) {
+    if (status) status.textContent = "No hay históricos guardados: importa partidos en Historial para poder analizar.";
+    matchReport = null;
+    renderMatchReport(null);
+    return;
+  }
+
+  const homeTeamId = resolveTeamId($("#report-home")?.value, dataset);
+  const awayTeamId = resolveTeamId($("#report-away")?.value, dataset);
+  if (homeTeamId === null || awayTeamId === null) {
+    if (status) status.textContent = "No se encontró alguno de los equipos en los históricos (usa un nombre de la lista).";
+    matchReport = null;
+    renderMatchReport(null);
+    return;
+  }
+  if (homeTeamId === awayTeamId) {
+    if (status) status.textContent = "Elige dos equipos distintos.";
+    matchReport = null;
+    renderMatchReport(null);
+    return;
+  }
+
+  const dateValue = $("#report-date")?.value;
+  const referenceDate = dateValue ? new Date(`${dateValue}T23:59:59.999Z`).toISOString() : new Date().toISOString();
+
+  try {
+    matchReport = reportApi.buildMatchReport({
+      dataset,
+      homeTeamId,
+      awayTeamId,
+      referenceDate,
+      leagueId: $("#report-competition")?.value || null,
+      cardSettlement: $("#report-settlement")?.value || "STANDARD"
+    });
+  } catch (error) {
+    matchReport = null;
+    if (status) status.textContent = `No se pudo generar el informe: ${error?.message || "error desconocido"}.`;
+    return;
+  }
+
+  const summary = matchReport.evaluation?.summary ?? { available: 0, insufficient: 0 };
+  if (status) {
+    status.textContent = `Informe listo: ${summary.available} mercados con datos y ${summary.insufficient} con datos insuficientes. ${matchReport.provenance.label}.`;
+    status.dataset.tone = summary.available > 0 ? "" : "warning";
+  }
+  renderMatchReport(matchReport);
+});
+
+$("#match-report-output")?.addEventListener("input", (event) => {
+  const input = event.target.closest(".market-odds-input");
+  if (!input || !matchReport) return;
+  const market = reportMarketById(input.dataset.market);
+  const selection = market?.probabilities[Number(input.dataset.index)];
+  if (!selection) return;
+
+  const odds = Number(input.value);
+  selection.userOdds = Number.isFinite(odds) && odds > 1 ? odds : null;
+
+  const ev = marketEv(selection.probability, selection.userOdds, selection.push);
+  const cell = input.closest("tr")?.querySelector(".market-ev");
+  if (cell) {
+    cell.textContent = ev === null ? "—" : `${(ev * 100).toFixed(1)}%`;
+    cell.classList.toggle("ev-positive", ev !== null && ev > 0);
+    cell.classList.toggle("ev-negative", ev !== null && ev <= 0);
+  }
+});
 
 function resolveTeamId(value, dataset) {
   const text = String(value ?? "").trim();
