@@ -310,3 +310,54 @@ test("la cobertura cuenta las estadísticas realmente presentes", () => {
   assert.equal(coverage.shotsOnTarget, 1);
   assert.equal(coverage.players, 0);
 });
+
+test("la lista pide los últimos N en una sola solicitud", async () => {
+  const { fetchFn, calls } = fakeFetch({ fixtures: [fixture(1, { date: "2025-11-01T15:00:00.000Z" })] });
+  const result = await fetchTeamHistory({
+    teamId: 50,
+    leagueId: 39,
+    season: 2025,
+    fetchFn,
+    apiKey: "clave-de-prueba",
+    maxFixtures: 11,
+    fetchedAt: NOW
+  });
+  assert.match(calls[0], /[?&]last=11(&|$)/);
+  assert.equal(result.listRequests, 1);
+  assert.equal(result.statsRequests, 1);
+  assert.equal(result.requestsUsed, 2);
+});
+
+test("si el proveedor rechaza `last` se pagina desde el final sin bajar la temporada", async () => {
+  const calls = [];
+  const pages = {
+    4: [fixture(41, { date: "2025-11-20T15:00:00.000Z" }), fixture(42, { date: "2025-11-27T15:00:00.000Z" })],
+    3: [fixture(31, { date: "2025-11-01T15:00:00.000Z" }), fixture(32, { date: "2025-11-08T15:00:00.000Z" })]
+  };
+  const fetchFn = async (url) => {
+    calls.push(url);
+    if (url.includes("/fixtures/statistics")) return { ok: true, status: 200, json: async () => ({ response: [] }) };
+    const page = Number(new URL(url).searchParams.get("page") || 0);
+    if (page === 0) {
+      return { ok: true, status: 200, json: async () => ({ response: [], paging: { current: 1, total: 4 }, errors: { last: "invalid parameter" } }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ response: pages[page] || [], paging: { current: page, total: 4 } }) };
+  };
+
+  const result = await fetchTeamHistory({
+    teamId: 50,
+    leagueId: 39,
+    season: 2025,
+    fetchFn,
+    apiKey: "clave-de-prueba",
+    maxFixtures: 3,
+    fetchedAt: NOW
+  });
+
+  assert.equal(result.completed, true);
+  assert.equal(result.listRequests, 3, "la lista fallida y las dos últimas páginas");
+  assert.deepEqual(result.records.map((record) => record.fixtureId), [42, 41, 32]);
+  assert.ok(calls.some((url) => url.includes("page=4")));
+  assert.ok(calls.some((url) => url.includes("page=3")));
+  assert.ok(!calls.some((url) => url.includes("page=1&")) && !calls.some((url) => url.includes("page=2")), "no se descarga la temporada entera");
+});

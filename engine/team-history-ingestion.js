@@ -34,8 +34,18 @@ export function estimateTeamHistoryRequests({ teams = 1, fixturesPerTeam = 20 } 
   return safeTeams + safeTeams * safeFixtures;
 }
 
-export function fixturesUrl({ teamId, leagueId, season }) {
-  return `${API_FOOTBALL_BASE}/fixtures?team=${encodeURIComponent(teamId)}&league=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(season)}`;
+/**
+ * Lista de partidos de un equipo. `last=N` pide los N más recientes en una sola
+ * solicitud; si el proveedor no lo acepta, `fetchTeamHistory` cae a paginar
+ * desde la última página.
+ */
+export function fixturesUrl({ teamId, leagueId, season, last = null }) {
+  const base = `${API_FOOTBALL_BASE}/fixtures?team=${encodeURIComponent(teamId)}&league=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(season)}`;
+  return last === null || last === undefined ? base : `${base}&last=${encodeURIComponent(last)}`;
+}
+
+export function fixturesPageUrl({ teamId, leagueId, season, page }) {
+  return `${fixturesUrl({ teamId, leagueId, season })}&page=${encodeURIComponent(page)}`;
 }
 
 export function statisticsUrl(fixtureId) {
@@ -155,6 +165,8 @@ export async function fetchTeamHistory({
     completed: false,
     records: [],
     requestsUsed: 0,
+    listRequests: 0,
+    statsRequests: 0,
     skippedKnown: 0,
     missingStats: [],
     interruptedReason: null,
@@ -163,9 +175,11 @@ export async function fetchTeamHistory({
   };
 
   const blocked = () => (quota && !quota.canSpend(1)) || (out.ledger && !canSpend(out.ledger, 1));
-  const charge = (url) => {
+  const charge = (url, kind = "stats") => {
     if (quota) quota.spend(1);
     out.requestsUsed += 1;
+    if (kind === "list") out.listRequests += 1;
+    else out.statsRequests += 1;
     if (out.ledger) out.ledger = spend(out.ledger, { url, page: null });
   };
 
@@ -174,8 +188,9 @@ export async function fetchTeamHistory({
     return out;
   }
 
-  const listUrl = fixturesUrl({ teamId, leagueId, season });
-  charge(listUrl);
+  const wanted = Math.max(1, Number(maxFixtures) || 1);
+  const listUrl = fixturesUrl({ teamId, leagueId, season, last: wanted });
+  charge(listUrl, "list");
   const listResp = await fetchFn(listUrl, { headers });
   if (!listResp.ok) {
     out.interruptedReason = listResp.status === 429
@@ -184,8 +199,43 @@ export async function fetchTeamHistory({
     out.apiError = `HTTP ${listResp.status}`;
     return out;
   }
-  const listBody = await readJson(listResp);
-  const listError = apiErrorOf(listBody);
+  let listBody = await readJson(listResp);
+  let listError = apiErrorOf(listBody);
+
+  // Si el proveedor rechaza `last`, se pagina desde el final en vez de
+  // descargar la temporada entera (el presupuesto es la prioridad).
+  if (listError || (Array.isArray(listBody?.response) && listBody.response.length === 0 && Number(listBody?.paging?.total) > 1)) {
+    const totalPages = Math.max(1, Number(listBody?.paging?.total) || 1);
+    const pages = [totalPages, totalPages - 1].filter((page) => page >= 1).slice(0, 2);
+    const collected = [];
+    for (const page of pages) {
+      if (blocked()) {
+        out.interruptedReason = TEAM_HISTORY_INTERRUPTS.QUOTA_EXHAUSTED;
+        return out;
+      }
+      const pageUrl = fixturesPageUrl({ teamId, leagueId, season, page });
+      charge(pageUrl, "list");
+      const pageResp = await fetchFn(pageUrl, { headers });
+      if (!pageResp.ok) {
+        out.interruptedReason = pageResp.status === 429
+          ? TEAM_HISTORY_INTERRUPTS.RATE_LIMITED
+          : TEAM_HISTORY_INTERRUPTS.API_ERROR;
+        out.apiError = `HTTP ${pageResp.status}`;
+        return out;
+      }
+      const pageBody = await readJson(pageResp);
+      const pageError = apiErrorOf(pageBody);
+      if (pageError) {
+        out.interruptedReason = TEAM_HISTORY_INTERRUPTS.API_ERROR;
+        out.apiError = pageError;
+        return out;
+      }
+      collected.push(...(Array.isArray(pageBody?.response) ? pageBody.response : []));
+    }
+    listBody = { response: collected };
+    listError = null;
+  }
+
   if (listError) {
     out.interruptedReason = TEAM_HISTORY_INTERRUPTS.API_ERROR;
     out.apiError = listError;
@@ -198,7 +248,7 @@ export async function fetchTeamHistory({
     // Frontera estricta: el partido debe haber empezado antes de la referencia.
     .filter((entry) => entry.time !== null && reference !== null && entry.time < reference)
     .sort((a, b) => b.time - a.time)
-    .slice(0, Math.max(0, Number(maxFixtures) || 0))
+    .slice(0, wanted)
     .map((entry) => entry.item);
 
   for (const item of fixtures) {
@@ -218,7 +268,7 @@ export async function fetchTeamHistory({
 
     if (includeStats) {
       const statsUrl = statisticsUrl(fixtureId);
-      charge(statsUrl);
+      charge(statsUrl, "stats");
       const statsResp = await fetchFn(statsUrl, { headers });
       if (!statsResp.ok) {
         out.interruptedReason = statsResp.status === 429

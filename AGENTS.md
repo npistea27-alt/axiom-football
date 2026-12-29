@@ -42,6 +42,21 @@
 - Regresión en `tests/report-request.test.js` y en las pruebas de contrato de
   `tests/ui-import-contract.test.js` («Analizar partido»).
 
+## Procedencia: lo sintético nunca es REAL
+
+- `hasSyntheticMarker()` (`engine/manual-import.js`) reconoce `synthetic`,
+  `isSynthetic`, `syntheticFixture`, `testFixture`, `isTestFixture`, `test`,
+  `dataSource/source` sintético o `provenance.verification === "SYNTHETIC"`.
+  Una marca de prueba gana siempre: ni la puerta canónica ni la de
+  API-Football pueden convertirla en `REAL`, ni aunque el mismo objeto diga
+  `dataSource: "REAL"`.
+- Un archivo de API-Football con `synthetic: true` en la raíz entra completo
+  como `SYNTHETIC_TEST_FIXTURE`; si la marca está en un solo fixture, solo ese
+  fixture cambia.
+- Los registros de prueba no generan tarjetas de «Analizar partido» ni
+  publican mercados: `localFixtureCandidates` filtra `REAL` y el informe
+  declara el origen.
+
 ## Históricos por equipo (dos equipos con estadísticas)
 
 - `engine/team-history-ingestion.js` descarga los últimos partidos de un equipo

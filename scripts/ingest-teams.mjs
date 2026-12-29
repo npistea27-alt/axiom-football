@@ -176,6 +176,8 @@ async function main() {
   let records = [];
   let requestsUsed = 0;
   let skippedKnown = 0;
+  let listRequests = 0;
+  let statsRequests = 0;
   let missingStats = [];
   let interruptedReason = null;
   let apiError = null;
@@ -201,8 +203,13 @@ async function main() {
     currentLedger = result.ledger || currentLedger;
     requestsUsed += result.requestsUsed;
     skippedKnown += result.skippedKnown;
+    listRequests += result.listRequests || 0;
+    statsRequests += result.statsRequests || 0;
     missingStats = [...missingStats, ...result.missingStats];
     records = [...records, ...result.records];
+    // Se guarda tras cada equipo: una interrupción no pierde solicitudes ya pagadas.
+    await dirs.records.save(key, mergeSeasonRecords(existing, records).records);
+    await dirs.ledger.save(ledgerKey, currentLedger);
     if (result.interruptedReason) {
       interruptedReason = result.interruptedReason;
       apiError = result.apiError;
@@ -244,6 +251,16 @@ async function main() {
     "utf8"
   );
 
+  // El archivo exportado se vuelve a leer: fixtureId entero y procedencia REAL
+  // en cada registro, o el resultado no es apto para el informe.
+  const written = JSON.parse(await fs.readFile(exportPath, "utf8"));
+  const exportIssues = [];
+  for (const record of written.records || []) {
+    if (!Number.isInteger(record.fixtureId)) exportIssues.push(`fixtureId no entero: ${record.fixtureId}`);
+    if (record.dataSource !== "REAL") exportIssues.push(`procedencia ${record.dataSource} en ${record.fixtureId}`);
+    if (!record.fetchedAt) exportIssues.push(`sin fetchedAt en ${record.fixtureId}`);
+  }
+
   console.log(
     JSON.stringify(
       {
@@ -259,7 +276,11 @@ async function main() {
         skippedKnown,
         missingStats: missingStats.length,
         requestsUsed,
+        listRequests,
+        statsRequests,
         maxRequests,
+        exportRecords: written.records.length,
+        exportIssues,
         coverage,
         checksum: manifest.checksum,
         issues: check.issues,
@@ -272,6 +293,7 @@ async function main() {
   );
 
   if (interruptedReason) return interruptedReason === TEAM_HISTORY_INTERRUPTS.QUOTA_EXHAUSTED ? 4 : 1;
+  if (exportIssues.length) return 3;
   return check.ok ? 0 : 3;
 }
 

@@ -140,7 +140,23 @@ function normalizeNumber(value) {
   return Number.isFinite(number) ? number : value;
 }
 
-function normalizeSource(value) {
+/**
+ * Marcas explícitas de dato de prueba. Una marca sintética gana siempre: ningún
+ * archivo puede convertir un fixture de prueba en `REAL`, ni aunque se declare
+ * lo contrario en el mismo objeto.
+ */
+const SYNTHETIC_FLAGS = ["synthetic", "isSynthetic", "syntheticFixture", "testFixture", "isTestFixture", "test"];
+
+export function hasSyntheticMarker(item) {
+  if (!item || typeof item !== "object") return false;
+  if (SYNTHETIC_FLAGS.some((flag) => item[flag] === true || item[flag] === "true")) return true;
+  if (item.provenance?.verification === "SYNTHETIC") return true;
+  const source = String(item.dataSource ?? item.source ?? "").trim().toUpperCase();
+  return source === "SYNTHETIC" || source === "SYNTHETIC_TEST_FIXTURE" || source === "TEST";
+}
+
+function normalizeSource(value, item = null) {
+  if (hasSyntheticMarker(item)) return "SYNTHETIC_TEST_FIXTURE";
   const text = String(value ?? "").trim().toUpperCase();
   if (text === "SYNTHETIC" || text === "SYNTHETIC_TEST_FIXTURE" || text === "TEST") return "SYNTHETIC_TEST_FIXTURE";
   return "REAL";
@@ -149,7 +165,7 @@ function normalizeSource(value) {
 /** Convierte una fila (objeto) al esquema canónico AXIOM con procedencia. */
 export function toCanonicalRecord(item, { importedAt, fileName = null, format = "CANONICAL" } = {}) {
   if (!item || typeof item !== "object") return null;
-  const source = normalizeSource(item.dataSource ?? item.source);
+  const source = normalizeSource(item.dataSource ?? item.source, item);
   return {
     fixtureId: normalizeNumber(item.fixtureId ?? item.matchId ?? item.id),
     leagueId: normalizeNumber(item.leagueId ?? item.liga),
@@ -307,9 +323,15 @@ export async function buildImportPreview({
     const payload = parseJsonContent(content);
     const isApi = resolvedFormat === IMPORT_FORMATS.API_FOOTBALL;
     const items = extractRawRecords(payload, isApi ? IMPORT_FORMATS.API_FOOTBALL : IMPORT_FORMATS.CANONICAL);
+    // Un archivo marcado como prueba no puede entrar como REAL por la puerta de
+    // API-Football: la marca del archivo o del fixture manda sobre el formato.
+    const fileIsSynthetic = hasSyntheticMarker(payload);
     raw = items.map((item) =>
       isApi
-        ? normalizeApiFixture(item, { fetchedAt: importedAt, dataSource: "REAL" })
+        ? normalizeApiFixture(item, {
+            fetchedAt: importedAt,
+            dataSource: fileIsSynthetic || hasSyntheticMarker(item) ? "SYNTHETIC_TEST_FIXTURE" : "REAL"
+          })
         : item
     );
   }
