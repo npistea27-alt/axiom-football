@@ -28,3 +28,32 @@
 - La cuota mínima `(1 + umbral - push) / p` es la condición `EV >= umbral`
   despejada (`minimumOddsForEv`); no es un filtro aparte ni sustituye a la
   validación del modelo.
+
+## Procedencia, ventana temporal y trazabilidad
+
+- Procedencia estricta: `PROVENANCE_MODES` (`REAL`, `TEST`) y `MIXED_POLICY`
+  (`BLOCK` por defecto, `EXCLUDE`) en `engine/market-catalog.js`.
+  `splitByProvenance` separa `real`, `synthetic` y `unlabelled`; un registro sin
+  `dataSource: "REAL"` no cuenta como real.
+- Conjunto mixto (reales + prueba) → `provenance.blocked = true`: ningún mercado
+  publica `probabilities`, `fairOdds` ni EV, y todos llevan el mismo `reason`.
+  Es la política por defecto del motor y del informe.
+- El modo de pruebas es explícito (`includeSynthetic: true`), se etiqueta como
+  `TEST` y el informe añade una nota de que no son recomendaciones.
+- Frontera temporal estricta: un partido con `date === kickoff` **no** es
+  histórico. `buildMatchReport` usa `time < referenceMs`; `queryTeamMatches` y
+  `previousMatches` usan la misma comparación. Forma, H2H y muestra de mercados
+  salen de la misma ventana, así que deben coincidir.
+- El kickoff se construye con `engine/time-zone.js`
+  (`zonedDateTimeToUtc({date, time, timeZone})`, IANA vía `Intl`). La interfaz
+  envía fecha, hora y zona; el informe muestra la hora local y su equivalente
+  UTC (`reference.zoneLabel` / `reference.utcLabel`).
+- `traceability` del informe: modo, referencia, registros considerados/usados/
+  excluidos (reales y de prueba) y el manifiesto de importación
+  (`id`, `fixtures`, `status`, `checksum`) que cubre la liga.
+- Contrato de importación: `dataSource: "REAL"`, `season` coherente con la fecha
+  y `fetchedAt` no anterior al partido (más de 24 h de desfase se rechaza como
+  «date futura respecto a la ingesta»). Un registro rechazado no entra en forma
+  ni en mercados.
+- El service worker precarga el cierre transitivo de módulos; hay test que falla
+  si se añade un `import` sin añadirlo a `CORE` en `sw.js`.

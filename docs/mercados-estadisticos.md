@@ -258,3 +258,23 @@ El informe no reimplementa modelos; usa `evaluateMarkets` de
 `engine/market-catalog.js`. 1X2, goles y ambos marcan solo se calculan con
 registros `dataSource: "REAL"`, de modo que un histórico de prueba deja esa
 familia en 0 mercados y el informe lo explica.
+
+## Procedencia y ventana temporal
+
+El informe declara siempre el origen de lo que usa. En modo real solo cuentan
+los registros con `dataSource: "REAL"`; los sintéticos de prueba y los registros
+sin etiqueta quedan fuera de la forma, del historial entre ambos y de la
+muestra de cada mercado.
+
+Si el conjunto contiene reales y de prueba a la vez, el informe se bloquea: no
+publica probabilidades ni EV y explica cómo limpiar los datos. El modo de
+pruebas es explícito, se etiqueta como `TEST` y no se presenta como
+recomendación.
+
+La referencia es el kickoff (fecha, hora y zona IANA). Ningún partido que empiece
+en ese instante o después entra en el cálculo, de modo que forma, H2H y muestra
+de mercados usan exactamente la misma ventana.
+
+El informe muestra además la trazabilidad: registros considerados, usados y
+excluidos, y el manifiesto de importación de la liga con su checksum. El modelo
+sigue **NO VALIDADO**.
