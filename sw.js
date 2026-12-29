@@ -1,10 +1,15 @@
-const CACHE = "axiom-football-shell-v2";
+const CACHE = "axiom-football-shell-v3";
 const CORE = [
   "./",
   "./index.html",
   "./styles.css",
   "./config.js",
   "./app.js",
+  "./pwa-analytics.js",
+  "./engine/match-analysis.js",
+  "./engine/dixon-coles.js",
+  "./engine/form-model.js",
+  "./engine/value-engine.js",
   "./manifest.webmanifest",
   "./assets/logo.svg",
   "./assets/icon.svg",

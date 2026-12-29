@@ -631,12 +631,24 @@ function renderSelectedMatchAnalysis(fixture) {
         expectedGoals: analysis.prediction?.expectedGoals || null,
         notes: analysis.conclusion || ""
       };
-      const existing = loadBets();
-      existing.unshift(entry);
-      saveBets(existing);
-      renderHistory();
-      logBtn.disabled = true;
-      logBtn.textContent = "Registrado en Historial";
+      const existing = readBets();
+      const record = {
+        ...entry,
+        status: "elegida",
+        statusLabel: "Análisis guardado · no es una apuesta",
+        mode: "Análisis",
+        odds: "",
+        stake: "",
+        created: entry.analyzedAt
+      };
+      existing.unshift(record);
+      if (saveBets(existing)) {
+        renderBets();
+        renderHistory();
+        logBtn.disabled = true;
+        logBtn.textContent = "Registrado en Seguimiento";
+        showBetFeedback("Análisis guardado localmente. No se ha registrado como apuesta confirmada.", "ok");
+      }
     });
   }
   if (typeof container.scrollIntoView === "function") {
