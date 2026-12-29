@@ -46,6 +46,7 @@ let allFixtures = [];
 let lastRefreshAt = 0;
 let lastFixturesMeta = null;
 let currentView = null;
+let lastManualMarkets = null;
 
 function showView(name, { historyMode = "push" } = {}) {
   if (!titles[name]) name = "inicio";
@@ -643,6 +644,7 @@ $("#manual-analysis-form")?.addEventListener("submit", (event) => {
   try {
     const r = runManualEngine(Object.fromEntries(new FormData(event.currentTarget).entries()));
     const m = r.markets;
+    lastManualMarkets = m;
     const rows = [
       [`1 · ${r.home}`, m.homeWin],
       ["X · Empate", m.draw],
@@ -705,6 +707,91 @@ $("#market-analysis-form")?.addEventListener("submit", (event) => {
   }
 });
 
+function buildStrengthAwareInputs(fixture) {
+  const referenceDate = fixture.date || new Date().toISOString();
+  const dataset = readHistoricalDataset();
+  const inputs = window.AXIOM_HISTORY.getMatchHistoryInputs(dataset, {
+    homeTeamId: fixture.home?.id ?? null,
+    awayTeamId: fixture.away?.id ?? null,
+    leagueId: fixture.leagueId ?? null,
+    referenceDate,
+    limit: 20
+  });
+
+  const analytics = window.AXIOM_ANALYTICS;
+  if (!analytics || typeof analytics.computeTeamRatings !== "function") return inputs;
+
+  const ratings = analytics.computeTeamRatings(dataset, {
+    referenceDate,
+    leagueId: fixture.leagueId ?? null
+  });
+
+  return {
+    ...inputs,
+    homeMatches: analytics.attachOpponentStrength(inputs.homeMatches, ratings),
+    awayMatches: analytics.attachOpponentStrength(inputs.awayMatches, ratings)
+  };
+}
+
+
+$("#odds-compare-btn")?.addEventListener("click", () => {
+  const output = $("#odds-output");
+  if (!output) return;
+  const analytics = window.AXIOM_ANALYTICS;
+  if (!analytics || typeof analytics.compareOdds !== "function") {
+    output.innerHTML = `<p class="bet-feedback error">Comparador de cuotas no disponible.</p>`;
+    return;
+  }
+
+  const parsed = analytics.parseOddsLines($("#odds-input")?.value || "");
+  const modelProbs = lastManualMarkets
+    ? { home: lastManualMarkets.homeWin, draw: lastManualMarkets.draw, away: lastManualMarkets.awayWin }
+    : null;
+  const result = analytics.compareOdds(parsed.books, { modelProbs });
+  output.innerHTML = renderOddsComparison(result, parsed.errors);
+});
+
+function renderOddsComparison(result, errors) {
+  if (!result || !result.books) {
+    const detail = errors && errors.length ? errors[0].reason : "sin cuotas válidas";
+    return `<p class="bet-feedback error">No se pudo comparar: ${esc(detail)}.</p>`;
+  }
+
+  const labels = { home: "1", draw: "X", away: "2" };
+  const best = ["home", "draw", "away"]
+    .map((market) => {
+      const item = result.best[market];
+      return `<div><span>Mejor ${labels[market]}</span><b>${item ? `${item.price.toFixed(2)} · ${esc(item.book)}` : "—"}</b></div>`;
+    })
+    .join("");
+
+  const valueRows = Array.isArray(result.value)
+    ? result.value
+        .map((row) => {
+          const ev =
+            row.expectedValue == null
+              ? "—"
+              : `${row.expectedValue >= 0 ? "+" : ""}${(row.expectedValue * 100).toFixed(1)} %`;
+          return `<div><span>${esc(row.label)} · cuota ${row.bestPrice ?? "—"} · justa ${row.fairOdds ?? "—"}</span><b>${ev}</b></div>`;
+        })
+        .join("")
+    : "";
+
+  const warnings = (result.warnings || []).map((warning) => `<p class="subtle tiny">⚠ ${esc(warning)}</p>`).join("");
+  const errorText =
+    errors && errors.length
+      ? `<p class="bet-feedback error">${esc(errors.map((item) => `Línea ${item.line}: ${item.reason}`).join(" "))}</p>`
+      : "";
+
+  return `<article class="manual-result-card">
+    <div class="panel-head"><div><div class="eyebrow">COMPARACIÓN MANUAL</div><h3>${result.books} casa(s)</h3><small>Margen mínimo ${(result.margins.min * 100).toFixed(1)} % · mediano ${(result.margins.median * 100).toFixed(1)} % · máximo ${(result.margins.max * 100).toFixed(1)} %</small></div><span class="tag warning">CUOTAS DEL USUARIO</span></div>
+    <div class="manual-prob-list">${best}</div>
+    ${result.arb.available ? `<p class="subtle tiny">Suma inversa ${(1 - result.arb.profit).toFixed(3)} · posible arbitraje ${(result.arb.profit * 100).toFixed(1)} %.</p>` : ""}
+    ${valueRows ? `<h4>Valor frente al último análisis manual</h4><div class="manual-prob-list">${valueRows}</div>` : `<p class="subtle tiny">Ejecuta el evaluador multimercado para calcular valor esperado con tus probabilidades.</p>`}
+    ${warnings}${errorText}
+  </article>`;
+}
+
 function renderSelectedMatchAnalysis(fixture) {
   const container = $("#match-analysis-container");
   if (!container || !fixture) return;
@@ -721,13 +808,7 @@ function renderSelectedMatchAnalysis(fixture) {
     awayTeamId: fixture.away?.id ?? null,
     homeTeam: fixture.home?.name || "Local",
     awayTeam: fixture.away?.name || "Visitante",
-    ...window.AXIOM_HISTORY.getMatchHistoryInputs(readHistoricalDataset(), {
-      homeTeamId: fixture.home?.id ?? null,
-      awayTeamId: fixture.away?.id ?? null,
-      leagueId: fixture.leagueId ?? null,
-      referenceDate: fixture.date || new Date().toISOString(),
-      limit: 20
-    }),
+    ...buildStrengthAwareInputs(fixture),
     referenceDate: fixture.date || new Date().toISOString(),
     isModelValidated: false
   });

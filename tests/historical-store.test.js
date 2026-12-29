@@ -111,12 +111,14 @@ test("los goles se devuelven desde la perspectiva del equipo consultado", () => 
     season: 2024,
     date: "2024-05-20T12:00:00.000Z",
     isHome: false,
+    opponentId: 4,
     goalsFor: 1,
     goalsAgainst: 1,
     source: "REAL"
   });
 
   assert.equal(away[0].isHome, true);
+  assert.equal(away[0].opponentId, 1);
   assert.equal(away[0].goalsFor, 1);
   assert.equal(away[0].goalsAgainst, 1);
 });

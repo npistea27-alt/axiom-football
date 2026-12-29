@@ -28,6 +28,17 @@ una fuente de cuotas ejecutables, persistencia remota, scheduler, motor
 estadístico y revisión T−30. Esta entrega deja esas áreas explícitas y
 preparadas en la experiencia de usuario, pero no afirma que ya estén activas.
 
+MOTOR AVANZADO (FASE 2)
+- Comparador manual de cuotas en la vista Mercados: una casa por linea
+  (nombre y cuotas 1 X 2). Calcula margen, mejor precio, consenso sin margen,
+  arbitraje y valor esperado frente al ultimo analisis manual. No consulta
+  casas ni inventa cuotas.
+- Los analisis de partidos ajustan los goles por la fuerza del rival cuando
+  hay historicos importados.
+- Planificador de ingesta para no superar las 100 solicitudes diarias de
+  API-Football y liquidacion de pronosticos (ROI y calibracion) disponibles
+  como modulos del motor.
+
 PRUEBAS AUTOMÁTICAS
 - Requiere Node.js 20 o superior; no instala dependencias externas.
 - npm test         ejecuta la suite (motor, métricas, proxy y contratos de UI).
