@@ -74,6 +74,35 @@ fixtureId;leagueId;season;date;homeTeamId;awayTeamId;homeGoals;awayGoals;status
 - También se puede indicar un mapeo explícito (`csv.headerMap` en el motor) con
   el nombre exacto de cada columna.
 
+## Estadísticas de partido (opcional)
+
+Además de los resultados, se puede enriquecer cada partido con un archivo de
+estadísticas. Solo enriquece partidos ya importados: nunca crea partidos.
+
+CSV:
+
+```csv
+fixtureId,cornersHome,cornersAway,yellowHome,yellowAway,redHome,redAway,foulsHome,foulsAway,shotsHome,shotsAway,sotHome,sotAway
+12345,7,3,1,4,0,0,11,13,14,9,5,3
+```
+
+JSON canónico:
+
+```json
+{ "stats": [ { "fixtureId": 12345, "home": { "corners": 7 }, "away": { "corners": 3 } } ] }
+```
+
+También se acepta el array `statistics` de API-Football por fixture, indicando
+`fixtureId`, `homeTeamId` y `awayTeamId`.
+
+Reglas:
+
+- Si el `fixtureId` no existe, se reporta como «sin partido» y no se inventa.
+- Si el partido ya tiene estadísticas distintas, se reporta conflicto y no se
+  sobrescribe.
+- Las estadísticas forman parte del checksum del registro.
+- Guía de mercados: `docs/mercados-estadisticos.md`.
+
 ## Flujo
 
 1. **Previsualizar**: parsea, normaliza y valida. Muestra aceptados,

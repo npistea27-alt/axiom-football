@@ -63,6 +63,17 @@ IMPORTACIÓN MANUAL DE HISTÓRICOS
   sigue NO VALIDADO.
 - Guía completa: docs/importacion-historica.md
 
+MERCADOS ESTADÍSTICOS POR FAMILIA
+- Resultado y goles, corners, tarjetas, tiros/estadísticas y jugadores se
+  evalúan con datos y modelos independientes.
+- Corners, tarjetas, tiros y faltas usan binomial negativa o Poisson según la
+  dispersión observada; nunca se derivan de los goles.
+- Cada mercado muestra probabilidad, cuota justa, cuota del usuario, valor
+  esperado, muestra, cobertura, confianza y estado de validación.
+- Sin datos suficientes se muestra "Datos insuficientes".
+- Las mitades solo aparecen si el archivo trae el dato por mitad.
+- Guía: docs/mercados-estadisticos.md
+
 PRUEBAS AUTOMÁTICAS
 - Requiere Node.js 20 o superior; no instala dependencias externas.
 - npm test         ejecuta la suite (motor, métricas, proxy y contratos de UI).

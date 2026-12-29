@@ -1140,5 +1140,248 @@ function refreshDerivedPanels() {
 }
 
 window.addEventListener("axiom:analytics-ready", refreshDerivedPanels);
+const MARKET_FAMILY_TABS = [
+  { id: "RESULT", label: "Resultado y goles" },
+  { id: "CORNERS", label: "Corners" },
+  { id: "CARDS", label: "Tarjetas" },
+  { id: "SHOTS", label: "Tiros y estadísticas" },
+  { id: "PLAYERS", label: "Jugadores" }
+];
+
+let statMarketsEvaluation = null;
+let statMarketsFamily = "RESULT";
+let pendingStatsPreview = null;
+
+function resolveTeamId(value, dataset) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  const numeric = Number(text);
+  if (Number.isFinite(numeric) && numeric > 0) return numeric;
+
+  const lowered = text.toLowerCase();
+  for (const record of dataset) {
+    if (String(record.homeTeamName ?? "").toLowerCase() === lowered) return record.homeTeamId;
+    if (String(record.awayTeamName ?? "").toLowerCase() === lowered) return record.awayTeamId;
+  }
+  return null;
+}
+
+function confidenceBadge(confidence) {
+  const level = String(confidence?.level || "INSUFICIENTE").toLowerCase();
+  return `<span class="confidence-badge level-${esc(level)}">${esc(level.toUpperCase())}</span>`;
+}
+
+function renderMarketCard(market) {
+  if (!market.available) {
+    return `<article class="market-result-card is-insufficient">
+      <div class="market-result-head"><b>${esc(market.label)}</b><span class="tag warning">DATOS INSUFICIENTES</span></div>
+      <p>${esc(market.reason || "Datos insuficientes.")}</p>
+    </article>`;
+  }
+
+  const rows = market.probabilities.map((selection, index) => {
+    const odds = Number(selection.userOdds);
+    const ev = Number.isFinite(odds) && odds > 1 ? selection.probability * odds - 1 : null;
+    return `<tr>
+      <td>${esc(selection.label)}</td>
+      <td>${(selection.probability * 100).toFixed(1)}%</td>
+      <td>${Number.isFinite(selection.fairOdds) ? selection.fairOdds.toFixed(2) : "—"}</td>
+      <td><input type="number" min="1.01" step="0.01" class="market-odds-input" data-market="${esc(market.id)}" data-index="${index}" value="${Number.isFinite(odds) && odds > 1 ? odds : ""}" placeholder="cuota"></td>
+      <td class="market-ev ${ev === null ? "" : ev > 0 ? "ev-positive" : "ev-negative"}">${ev === null ? "—" : `${(ev * 100).toFixed(1)}%`}</td>
+    </tr>`;
+  }).join("");
+
+  const sample = market.sample || {};
+  const coverage = Math.round((Number(sample.coverage) || 0) * 100);
+  return `<article class="market-result-card">
+    <div class="market-result-head"><b>${esc(market.label)}</b>${confidenceBadge(market.confidence)}</div>
+    <table class="market-table">
+      <thead><tr><th>Selección</th><th>Prob.</th><th>Cuota justa</th><th>Tu cuota</th><th>EV</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p class="market-meta">Modelo: ${esc(market.model)} · Muestra: ${Number(sample.matches) || 0} partidos · Cobertura: ${coverage}% · ${esc(market.validation?.status || "NO_VALIDADO")}</p>
+  </article>`;
+}
+
+function renderMarketTabs() {
+  const container = $("#stat-markets-tabs");
+  if (!container) return;
+  container.innerHTML = MARKET_FAMILY_TABS.map(
+    (tab) => `<button type="button" role="tab" class="market-tab${tab.id === statMarketsFamily ? " is-active" : ""}" data-family="${tab.id}" aria-selected="${tab.id === statMarketsFamily}">${tab.label}</button>`
+  ).join("");
+}
+
+function renderMarketResults() {
+  const container = $("#stat-markets-results");
+  if (!container) return;
+
+  if (!statMarketsEvaluation) {
+    container.innerHTML = '<p class="historical-empty">Sin evaluación. Introduce dos equipos con históricos que incluyan estadísticas.</p>';
+    return;
+  }
+
+  const family = statMarketsEvaluation.families.find((entry) => entry.id === statMarketsFamily);
+  if (!family) {
+    container.innerHTML = '<p class="historical-empty">Familia no disponible.</p>';
+    return;
+  }
+
+  const header = `<div class="market-family-head">
+    <span>${esc(family.label)}</span>
+    <span class="market-family-summary">${family.summary.available} disponibles · ${family.summary.insufficient} con datos insuficientes</span>
+  </div>`;
+
+  container.innerHTML = `${header}
+    ${family.markets.map(renderMarketCard).join("")}
+    <div class="form-actions"><button type="button" class="secondary-btn" id="stat-markets-validate">Validar familia (walk-forward)</button></div>`;
+}
+
+$("#stat-markets-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const markets = window.AXIOM_MARKETS;
+  if (!markets?.evaluateMarkets) return;
+
+  const dataset = readHistoricalDataset();
+  if (dataset.length === 0) {
+    $("#stat-markets-status").textContent = "No hay históricos guardados en este dispositivo.";
+    return;
+  }
+
+  const homeTeamId = resolveTeamId($("#stat-markets-home")?.value, dataset);
+  const awayTeamId = resolveTeamId($("#stat-markets-away")?.value, dataset);
+  if (homeTeamId === null || awayTeamId === null) {
+    $("#stat-markets-status").textContent = "No se encontró alguno de los equipos en los históricos (usa el ID o el nombre exacto).";
+    return;
+  }
+
+  const referenceInput = $("#stat-markets-reference")?.value;
+  const referenceDate = referenceInput
+    ? new Date(`${referenceInput}T23:59:59.999Z`).toISOString()
+    : new Date().toISOString();
+  const leagueValue = Number($("#stat-markets-league")?.value);
+
+  try {
+    statMarketsEvaluation = markets.evaluateMarkets({
+      homeTeamId,
+      awayTeamId,
+      leagueId: Number.isFinite(leagueValue) && leagueValue > 0 ? leagueValue : null,
+      referenceDate,
+      dataset
+    });
+  } catch (error) {
+    statMarketsEvaluation = null;
+    $("#stat-markets-status").textContent = `No se pudo evaluar: ${error?.message || "error desconocido"}.`;
+    return;
+  }
+
+  const summary = statMarketsEvaluation.summary;
+  $("#stat-markets-status").textContent = `Evaluación lista: ${summary.available} mercados con datos, ${summary.insufficient} con datos insuficientes. Referencia: ${referenceDate.slice(0, 10)}.`;
+  renderMarketTabs();
+  renderMarketResults();
+});
+
+$("#stat-markets-tabs")?.addEventListener("click", (event) => {
+  const button = event.target.closest(".market-tab");
+  if (!button) return;
+  statMarketsFamily = button.dataset.family;
+  renderMarketTabs();
+  renderMarketResults();
+});
+
+$("#stat-markets-results")?.addEventListener("input", (event) => {
+  const input = event.target.closest(".market-odds-input");
+  if (!input || !statMarketsEvaluation) return;
+  const family = statMarketsEvaluation.families.find((entry) => entry.id === statMarketsFamily);
+  const market = family?.markets.find((entry) => entry.id === input.dataset.market);
+  const selection = market?.probabilities[Number(input.dataset.index)];
+  if (!selection) return;
+
+  const odds = Number(input.value);
+  selection.userOdds = Number.isFinite(odds) && odds > 1 ? odds : null;
+  const ev = selection.userOdds ? selection.probability * selection.userOdds - 1 : null;
+  const cell = input.closest("tr")?.querySelector(".market-ev");
+  if (cell) {
+    cell.textContent = ev === null ? "—" : `${(ev * 100).toFixed(1)}%`;
+    cell.classList.toggle("ev-positive", ev !== null && ev > 0);
+    cell.classList.toggle("ev-negative", ev !== null && ev <= 0);
+  }
+});
+
+$("#stat-markets-results")?.addEventListener("click", (event) => {
+  if (!event.target.closest("#stat-markets-validate")) return;
+  const markets = window.AXIOM_MARKETS;
+  const output = $("#stat-markets-validation");
+  if (!output || !markets?.validateFamily) return;
+
+  const result = markets.validateFamily({ dataset: readHistoricalDataset(), family: statMarketsFamily });
+  const metrics = [
+    `${result.evaluated ?? 0} predicciones fuera de muestra`,
+    Number.isFinite(result.brier) ? `Brier ${result.brier.toFixed(4)}` : "Brier N/D",
+    Number.isFinite(result.logLoss) ? `Log-Loss ${result.logLoss.toFixed(4)}` : "Log-Loss N/D",
+    Number.isFinite(result.ece) ? `ECE ${result.ece.toFixed(4)}` : "ECE N/D"
+  ];
+  output.innerHTML = `<p class="market-validation-status">${esc(result.status)}</p><ul class="historical-seasons">${metrics.map((item) => `<li>${esc(item)}</li>`).join("")}${result.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`;
+});
+
+$("#historical-stats-preview-btn")?.addEventListener("click", async () => {
+  const file = $("#historical-stats-file")?.files?.[0];
+  const status = (message, tone = "") => setHistoricalImportStatus(message, tone);
+  if (!file) return status("Selecciona un archivo de estadísticas.", "error");
+  const importApi = window.AXIOM_IMPORT;
+  if (!importApi?.buildStatsPreview) return status("El módulo de estadísticas no está disponible.", "error");
+
+  try {
+    const content = await file.text();
+    pendingStatsPreview = await importApi.buildStatsPreview({
+      content,
+      fileName: file.name,
+      existingRecords: readHistoricalDataset()
+    });
+    const container = $("#historical-stats-preview");
+    if (container) {
+      container.hidden = false;
+      container.innerHTML = `<div class="historical-metrics">
+          <span><b>${pendingStatsPreview.applicable.length}</b> aplicables</span>
+          <span><b>${pendingStatsPreview.unmatched.length}</b> sin partido</span>
+          <span><b>${pendingStatsPreview.conflicts.length}</b> conflictos</span>
+          <span><b>${pendingStatsPreview.duplicates.length}</b> duplicados</span>
+        </div>
+        <p>${esc(pendingStatsPreview.blockers.join(" ") || "Listo para confirmar.")}</p>`;
+    }
+    const confirm = $("#historical-stats-confirm-btn");
+    if (confirm) confirm.disabled = !pendingStatsPreview.ok;
+    status(
+      pendingStatsPreview.ok
+        ? `Estadísticas listas: ${pendingStatsPreview.applicable.length} partidos se enriquecerán.`
+        : `Estadísticas bloqueadas: ${pendingStatsPreview.blockers.join(" ")}`,
+      pendingStatsPreview.ok ? "ok" : "error"
+    );
+  } catch (error) {
+    pendingStatsPreview = null;
+    status(error?.message || "No se pudo leer el archivo de estadísticas.", "error");
+  }
+});
+
+$("#historical-stats-confirm-btn")?.addEventListener("click", async () => {
+  const importApi = window.AXIOM_IMPORT;
+  if (!pendingStatsPreview?.ok || !importApi?.applyStatsImport) return;
+  try {
+    const updated = importApi.applyStatsImport(pendingStatsPreview, readHistoricalDataset());
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.replaceAll(updated);
+    else historicalCache = updated;
+    const applied = pendingStatsPreview.applicable.length;
+    pendingStatsPreview = null;
+    const container = $("#historical-stats-preview");
+    if (container) { container.hidden = true; container.innerHTML = ""; }
+    const confirm = $("#historical-stats-confirm-btn");
+    if (confirm) confirm.disabled = true;
+    await refreshHistoricalViews();
+    setHistoricalImportStatus(`Estadísticas importadas en ${applied} partidos. Ya puedes evaluar corners, tarjetas y tiros.`, "ok");
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudieron guardar las estadísticas.", "error");
+  }
+});
+
 window.addEventListener("axiom:history-ready", () => { refreshHistoricalViews(); });
 refreshDerivedPanels();

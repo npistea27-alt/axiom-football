@@ -40,6 +40,10 @@ export function recordFingerprint(record) {
   for (const field of CHECKSUM_FIELDS) {
     picked[field] = record?.[field] ?? null;
   }
+  if (record?.stats) picked.stats = record.stats;
+  if (Array.isArray(record?.players) && record.players.length > 0) {
+    picked.players = [...record.players].sort((a, b) => String(a.playerId).localeCompare(String(b.playerId)));
+  }
   return canonicalize(picked);
 }
 

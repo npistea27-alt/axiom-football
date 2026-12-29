@@ -17,6 +17,7 @@ import { normalizeApiFixture } from "./historical-ingestion.js";
 import { validateHistoricalMatch, validateHistoricalDataset } from "./validate-historical-data.js";
 import { buildManifest, computeDatasetChecksum, mergeSeasonRecords, recordFingerprint } from "./ingestion-manifest.js";
 import { detectTeamConflicts } from "./historical-store.js";
+import { normalizeMatchStats, normalizePlayerStats, normalizeTeamStats, statsCoverage } from "./match-stats-schema.js";
 
 export const IMPORT_FORMATS = Object.freeze({
   AUTO: "AUTO",
@@ -169,7 +170,14 @@ export function toCanonicalRecord(item, { importedAt, fileName = null, format = 
       fileName,
       format,
       importedAt
-    }
+    },
+    stats: normalizeMatchStats(item.stats ?? null, {
+      homeTeamId: item.homeTeamId,
+      awayTeamId: item.awayTeamId
+    }),
+    players: Array.isArray(item.players)
+      ? item.players.map(normalizePlayerStats).filter(Boolean)
+      : []
   };
 }
 
@@ -488,4 +496,259 @@ export async function buildImportManifests(records, { now = new Date().toISOStri
     );
   }
   return manifests.sort((a, b) => a.leagueId - b.leagueId || a.season - b.season);
+}
+
+/* ------------------------------------------------------------------ *
+ * Estadísticas de partido (corners, tarjetas, tiros, faltas, jugadores)
+ * ------------------------------------------------------------------ */
+
+export const STATS_CSV_ALIASES = Object.freeze({
+  fixtureId: ["fixtureid", "matchid", "partido", "id"],
+  cornersHome: ["cornershome", "cornerslocal", "corners_local", "corners_l"],
+  cornersAway: ["cornersaway", "cornersvisitante", "corners_visitante", "corners_v"],
+  yellowHome: ["yellowhome", "amarillaslocal", "amarillas_local"],
+  yellowAway: ["yellowaway", "amarillasvisitante", "amarillas_visitante"],
+  redHome: ["redhome", "rojaslocal", "rojas_local"],
+  redAway: ["redaway", "rojasvisitante", "rojas_visitante"],
+  foulsHome: ["foulshome", "faltaslocal", "faltas_local"],
+  foulsAway: ["foulsaway", "faltasvisitante", "faltas_visitante"],
+  offsidesHome: ["offsideshome", "fueraslocal", "fueras_local"],
+  offsidesAway: ["offsidesaway", "fuerasvisitante", "fueras_visitante"],
+  shotsHome: ["shotshome", "tiroslocal", "tiros_local"],
+  shotsAway: ["shotsaway", "tirosvisitante", "tiros_visitante"],
+  sotHome: ["sothome", "tirosapuertalocal", "tiros_a_puerta_local"],
+  sotAway: ["sotaway", "tirosapuertavisitante", "tiros_a_puerta_visitante"]
+});
+
+const STATS_COLUMN_TO_FIELD = Object.freeze({
+  cornersHome: ["home", "corners"],
+  cornersAway: ["away", "corners"],
+  yellowHome: ["home", "yellowCards"],
+  yellowAway: ["away", "yellowCards"],
+  redHome: ["home", "redCards"],
+  redAway: ["away", "redCards"],
+  foulsHome: ["home", "fouls"],
+  foulsAway: ["away", "fouls"],
+  offsidesHome: ["home", "offsides"],
+  offsidesAway: ["away", "offsides"],
+  shotsHome: ["home", "shotsTotal"],
+  shotsAway: ["away", "shotsTotal"],
+  sotHome: ["home", "shotsOnTarget"],
+  sotAway: ["away", "shotsOnTarget"]
+});
+
+function resolveStatsColumns(headers, headerMap = null) {
+  const normalized = headers.map(normalizeHeader);
+  const columns = {};
+  if (headerMap && typeof headerMap === "object") {
+    for (const key of Object.keys(STATS_CSV_ALIASES)) {
+      const wanted = headerMap[key];
+      if (!wanted) continue;
+      const index = normalized.indexOf(normalizeHeader(wanted));
+      if (index >= 0) columns[key] = index;
+    }
+    return columns;
+  }
+  for (const [key, aliases] of Object.entries(STATS_CSV_ALIASES)) {
+    const index = normalized.findIndex((header) => aliases.includes(header));
+    if (index >= 0) columns[key] = index;
+  }
+  return columns;
+}
+
+export function csvToStats(text, { delimiter = null, headerMap = null } = {}) {
+  const clean = String(text ?? "").replace(/^\uFEFF/, "");
+  const lines = clean.split("\n");
+  const firstLine = lines.find((line) => line.trim() !== "") || "";
+  const separator = delimiter || detectDelimiter(firstLine);
+  const rows = parseDelimited(clean, separator);
+
+  if (rows.length < 2) return { entries: [], errors: ["El CSV de estadísticas está vacío."] };
+
+  const headers = rows[0].map((cell) => String(cell).trim());
+  const columns = resolveStatsColumns(headers, headerMap);
+  if (columns.fixtureId === undefined) {
+    return { entries: [], errors: ["Falta la columna fixtureId."] };
+  }
+  if (Object.keys(columns).length < 2) {
+    return { entries: [], errors: ["No se reconoció ninguna columna de estadísticas."] };
+  }
+
+  const entries = [];
+  const errors = [];
+  for (let index = 1; index < rows.length; index += 1) {
+    const cells = rows[index];
+    if (cells.length !== headers.length) {
+      errors.push(`Fila ${index + 1}: ${cells.length} columnas, se esperaban ${headers.length}.`);
+      continue;
+    }
+    const fixtureId = normalizeNumber(cells[columns.fixtureId]);
+    if (!Number.isFinite(Number(fixtureId))) {
+      errors.push(`Fila ${index + 1}: fixtureId inválido.`);
+      continue;
+    }
+    const home = {};
+    const away = {};
+    for (const [column, [side, field]] of Object.entries(STATS_COLUMN_TO_FIELD)) {
+      const columnIndex = columns[column];
+      if (columnIndex === undefined) continue;
+      const value = normalizeNumber(cells[columnIndex]);
+      if (value === null || value === "") continue;
+      if (side === "home") home[field] = value;
+      else away[field] = value;
+    }
+    entries.push({ fixtureId, home, away });
+  }
+
+  return { entries, errors };
+}
+
+/** Normaliza un payload de estadísticas (canónico o `statistics` de API). */
+export function normalizeStatsPayload(payload) {
+  const list = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.stats)
+      ? payload.stats
+      : Array.isArray(payload?.records)
+        ? payload.records
+        : Array.isArray(payload?.response)
+          ? payload.response
+          : null;
+  if (!list) throw new Error("Formato no reconocido: se espera una lista de estadísticas por fixtureId.");
+
+  return list
+    .map((entry) => {
+      if (!entry || typeof entry !== "object") return null;
+      const fixtureId = normalizeNumber(entry.fixtureId ?? entry.fixture?.id ?? entry.matchId);
+      if (!Number.isFinite(Number(fixtureId))) return null;
+
+      if (Array.isArray(entry.statistics)) {
+        const stats = normalizeMatchStats(entry.statistics, {
+          homeTeamId: entry.homeTeamId,
+          awayTeamId: entry.awayTeamId
+        });
+        return stats ? { fixtureId, stats } : null;
+      }
+
+      const stats = normalizeMatchStats(
+        {
+          home: entry.home,
+          away: entry.away,
+          halves: entry.halves
+        },
+        { homeTeamId: entry.homeTeamId, awayTeamId: entry.awayTeamId }
+      );
+      return stats ? { fixtureId, stats } : null;
+    })
+    .filter(Boolean);
+}
+
+function statsFingerprint(stats) {
+  return JSON.stringify(stats ?? null);
+}
+
+/**
+ * Vista previa de enriquecimiento: solo empareja por fixtureId y nunca inventa
+ * partidos. Si el partido ya tiene estadísticas distintas, se reporta conflicto
+ * y no se sobrescribe.
+ */
+export async function buildStatsPreview({
+  content,
+  format = IMPORT_FORMATS.AUTO,
+  fileName = null,
+  importedAt = new Date().toISOString(),
+  existingRecords = [],
+  csv = {}
+} = {}) {
+  const resolvedFormat = format === IMPORT_FORMATS.AUTO ? detectFormat(content) : format;
+  let entries = [];
+  const parseErrors = [];
+
+  if (resolvedFormat === IMPORT_FORMATS.CSV) {
+    const parsed = csvToStats(content, csv);
+    entries = parsed.entries
+      .map((entry) => {
+        const stats = normalizeMatchStats({ home: entry.home, away: entry.away });
+        return stats ? { fixtureId: entry.fixtureId, stats } : null;
+      })
+      .filter(Boolean);
+    parseErrors.push(...parsed.errors);
+  } else {
+    const payload = parseJsonContent(content);
+    entries = normalizeStatsPayload(payload);
+  }
+
+  const existingById = new Map();
+  for (const record of Array.isArray(existingRecords) ? existingRecords : []) {
+    existingById.set(String(record.fixtureId), record);
+  }
+
+  const applicable = [];
+  const unmatched = [];
+  const conflicts = [];
+  const duplicates = [];
+  const seen = new Set();
+
+  for (const entry of entries) {
+    const id = String(entry.fixtureId);
+    if (seen.has(id)) {
+      duplicates.push(entry.fixtureId);
+      continue;
+    }
+    seen.add(id);
+
+    const record = existingById.get(id);
+    if (!record) {
+      unmatched.push(entry.fixtureId);
+      continue;
+    }
+    if (record.stats && statsFingerprint(record.stats) !== statsFingerprint(entry.stats)) {
+      conflicts.push(entry.fixtureId);
+      continue;
+    }
+    if (record.stats) {
+      duplicates.push(entry.fixtureId);
+      continue;
+    }
+    applicable.push(entry);
+  }
+
+  const enriched = applicable.map((entry) => ({
+    ...existingById.get(String(entry.fixtureId)),
+    stats: entry.stats
+  }));
+  const coverage = statsCoverage(enriched, ["corners"]);
+
+  const blockers = [...parseErrors];
+  if (entries.length === 0) blockers.push("No se reconoció ninguna entrada de estadísticas.");
+  if (applicable.length === 0 && blockers.length === 0) {
+    blockers.push("Ninguna estadística aplicable: revisa los fixtureId o los conflictos.");
+  }
+
+  return {
+    format: resolvedFormat,
+    fileName,
+    importedAt,
+    totalInput: entries.length,
+    applicable,
+    unmatched,
+    conflicts,
+    duplicates,
+    coverage,
+    blockers,
+    ok: blockers.length === 0
+  };
+}
+
+/** Aplica la vista previa sin mutar la lista original. */
+export function applyStatsImport(preview, existingRecords = []) {
+  if (!preview || preview.ok !== true) {
+    const reason = preview?.blockers?.length ? preview.blockers.join(" ") : "La vista previa no está lista.";
+    throw new Error(`Importación de estadísticas bloqueada: ${reason}`);
+  }
+  const byId = new Map(preview.applicable.map((entry) => [String(entry.fixtureId), entry.stats]));
+  return (Array.isArray(existingRecords) ? existingRecords : []).map((record) => {
+    const stats = byId.get(String(record.fixtureId));
+    return stats ? { ...record, stats } : record;
+  });
 }

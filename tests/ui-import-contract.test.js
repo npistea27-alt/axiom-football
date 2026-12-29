@@ -22,7 +22,19 @@ const REQUIRED_IDS = [
   "historical-summary",
   "historical-integrity",
   "historical-backtest-btn",
-  "historical-backtest"
+  "historical-backtest",
+  "historical-stats-file",
+  "historical-stats-preview-btn",
+  "historical-stats-confirm-btn",
+  "historical-stats-preview",
+  "stat-markets-form",
+  "stat-markets-home",
+  "stat-markets-away",
+  "stat-markets-league",
+  "stat-markets-reference",
+  "stat-markets-status",
+  "stat-markets-tabs",
+  "stat-markets-results"
 ];
 
 test("la interfaz incluye vista previa, confirmación, cancelación e integridad", () => {
@@ -31,11 +43,22 @@ test("la interfaz incluye vista previa, confirmación, cancelación e integridad
   }
 });
 
-test("la PWA carga el motor de importación y el almacén del dataset", () => {
+test("la PWA carga el motor de importación, el almacén y los mercados", () => {
   assert.match(html, /\.\/engine\/manual-import\.js/);
   assert.match(html, /\.\/engine\/dataset-store\.js/);
+  assert.match(html, /\.\/engine\/market-catalog\.js/);
+  assert.match(html, /\.\/engine\/family-validation\.js/);
   assert.match(html, /window\.AXIOM_IMPORT = \{/);
   assert.match(html, /window\.AXIOM_VALIDATION = \{/);
+  assert.match(html, /window\.AXIOM_MARKETS = \{/);
+});
+
+test("app.js conecta la evaluación por familias y la validación walk-forward", () => {
+  assert.match(app, /evaluateMarkets/);
+  assert.match(app, /validateFamily/);
+  assert.match(app, /buildStatsPreview/);
+  assert.match(app, /applyStatsImport/);
+  assert.match(app, /DATA INSUFICIENTES|DATOS INSUFICIENTES/);
 });
 
 test("app.js usa el motor de importación y el almacén persistente", () => {
@@ -60,20 +83,37 @@ test("el motor de importación no hace llamadas de red", () => {
 });
 
 test("el service worker cachea los módulos nuevos y sube la versión", () => {
-  assert.match(sw, /axiom-football-shell-v11/);
+  assert.match(sw, /axiom-football-shell-v12/);
   for (const file of [
     "./engine/manual-import.js",
     "./engine/dataset-store.js",
     "./engine/ingestion-manifest.js",
     "./engine/backtest.js",
-    "./engine/model-validation.js"
+    "./engine/model-validation.js",
+    "./engine/match-stats-schema.js",
+    "./engine/market-models.js",
+    "./engine/market-catalog.js",
+    "./engine/family-validation.js"
   ]) {
     assert.ok(sw.includes(file), `el service worker no cachea ${file}`);
   }
 });
 
-test("los estilos cubren la vista previa y la tabla de rechazos", () => {
+test("los estilos cubren la vista previa, la tabla de rechazos y los mercados", () => {
   assert.match(css, /\.historical-preview/);
   assert.match(css, /\.historical-table/);
   assert.match(css, /\.historical-metrics/);
+  assert.match(css, /\.market-tabs/);
+  assert.match(css, /\.market-table/);
+  assert.match(css, /\.confidence-badge/);
+});
+
+test("el motor de mercados no hace llamadas de red", () => {
+  const catalog = readFileSync("engine/market-catalog.js", "utf8");
+  const models = readFileSync("engine/market-models.js", "utf8");
+  const validation = readFileSync("engine/family-validation.js", "utf8");
+  for (const source of [catalog, models, validation]) {
+    assert.doesNotMatch(source, /\bfetch\s*\(/);
+    assert.doesNotMatch(source, /api-sports\.io/);
+  }
 });

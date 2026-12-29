@@ -1,0 +1,696 @@
+/**
+ * AXIOM FOOTBALL — Catálogo de mercados estadísticos.
+ *
+ * Cada familia (resultado, corners, tarjetas, tiros/estadísticas, jugadores)
+ * se evalúa con su propio modelo y su propia muestra. Si un mercado no tiene
+ * datos suficientes se devuelve `available: false` con el motivo; nunca se
+ * fabrica una probabilidad a partir de otra familia.
+ */
+
+import { predictMatchDixonColes } from "./dixon-coles.js";
+import { getMatchHistoryInputs } from "./historical-store.js";
+import { statsCoverage } from "./match-stats-schema.js";
+import {
+  MIN_MARKET_SAMPLE,
+  confidenceFor,
+  expectedValue,
+  fairOdds,
+  fitCountDistribution,
+  handicapProbabilities,
+  negativeBinomialDistribution,
+  overUnder,
+  poissonDistribution,
+  teamStatRates,
+  threeWayFromCounts
+} from "./market-models.js";
+
+export const MARKET_FAMILIES = Object.freeze([
+  { id: "RESULT", label: "Resultado y goles" },
+  { id: "CORNERS", label: "Corners" },
+  { id: "CARDS", label: "Tarjetas" },
+  { id: "SHOTS", label: "Tiros y estadísticas" },
+  { id: "PLAYERS", label: "Jugadores" }
+]);
+
+export const DEFAULT_LINES = Object.freeze({
+  cornersTotal: [8.5, 9.5, 10.5],
+  cornersTeam: [4.5, 5.5],
+  cornersHandicap: [-1.5, -0.5, 0.5, 1.5],
+  cardsTotal: [3.5, 4.5, 5.5],
+  cardsTeam: [1.5, 2.5],
+  cardsHandicap: [-1.5, -0.5, 0.5, 1.5],
+  yellowsTotal: [3.5, 4.5],
+  redsTotal: [0.5],
+  shotsTotal: [20.5, 22.5, 24.5],
+  shotsOnTarget: [8.5, 9.5, 10.5],
+  shotsTeam: [9.5, 10.5],
+  foulsTotal: [20.5, 22.5],
+  offsidesTotal: [3.5, 4.5],
+  playerShots: [0.5, 1.5],
+  playerShotsOnTarget: [0.5],
+  playerCards: [0.5],
+  playerFouls: [0.5]
+});
+
+function before(records, referenceDate) {
+  const refMs = new Date(referenceDate).getTime();
+  if (!Number.isFinite(refMs)) return [];
+  return (Array.isArray(records) ? records : []).filter((record) => {
+    const ms = new Date(record?.date).getTime();
+    return Number.isFinite(ms) && ms < refMs;
+  });
+}
+
+function mean(values) {
+  const list = (Array.isArray(values) ? values : []).filter((value) => Number.isFinite(value));
+  if (list.length === 0) return null;
+  return list.reduce((acc, value) => acc + value, 0) / list.length;
+}
+
+function pairValues(records, pick) {
+  const home = [];
+  const away = [];
+  const total = [];
+  for (const record of records) {
+    const h = pick(record, "home");
+    const a = pick(record, "away");
+    if (Number.isFinite(h)) home.push(h);
+    if (Number.isFinite(a)) away.push(a);
+    if (Number.isFinite(h) && Number.isFinite(a)) total.push(h + a);
+  }
+  return { home, away, total };
+}
+
+function distributionFor(values, mean) {
+  const fit = fitCountDistribution(values);
+  const expected = Number.isFinite(mean) ? mean : fit.mean;
+  if (!Number.isFinite(expected) || expected <= 0) return null;
+  const pmf = fit.type === "NEGATIVE_BINOMIAL"
+    ? negativeBinomialDistribution(expected, fit.dispersion)
+    : poissonDistribution(expected);
+  return { type: fit.type, mean: expected, dispersion: fit.dispersion, pmf };
+}
+
+function marketEntry({ id, family, label, probabilities, sample, model, confidence, reason = null, line = null }) {
+  if (!probabilities || probabilities.length === 0) {
+    return {
+      id,
+      family,
+      label,
+      line,
+      available: false,
+      reason: reason || "Datos insuficientes.",
+      probabilities: [],
+      sample,
+      model: model || "NONE",
+      confidence: confidence || { level: "INSUFICIENTE", score: 0, reasons: [reason || "Datos insuficientes."] },
+      userOdds: null,
+      expectedValue: null,
+      validation: { status: "NO_VALIDADO", note: "Sin validación fuera de muestra para esta familia." }
+    };
+  }
+
+  return {
+    id,
+    family,
+    label,
+    line,
+    available: true,
+    reason: null,
+    probabilities: probabilities.map((entry) => ({
+      label: entry.label,
+      probability: entry.probability,
+      fairOdds: fairOdds(entry.probability)
+    })),
+    sample,
+    model,
+    confidence,
+    userOdds: null,
+    expectedValue: null,
+    validation: { status: "NO_VALIDADO", note: "Sin validación fuera de muestra para esta familia." }
+  };
+}
+
+function overUnderMarket({ id, family, label, line, pmf, sample, model, confidence }) {
+  const probabilities = overUnder(pmf, line);
+  if (!probabilities) {
+    return marketEntry({ id, family, label, line, probabilities: null, sample, model, confidence });
+  }
+  const entries = [];
+  if (probabilities.over > 0) entries.push({ label: `Más de ${line}`, probability: probabilities.over });
+  if (probabilities.under > 0) entries.push({ label: `Menos de ${line}`, probability: probabilities.under });
+  if (probabilities.push > 0.0001 && entries.length > 0) {
+    entries.push({ label: `Exacto ${line}`, probability: probabilities.push });
+  }
+  return marketEntry({ id, family, label, line, probabilities: entries, sample, model, confidence });
+}
+
+function coverageRatio(coverage) {
+  if (!coverage.matches) return 0;
+  return coverage.complete / coverage.matches;
+}
+
+function familyBlock({ family, label, markets, coverage }) {
+  const available = markets.filter((market) => market.available).length;
+  return {
+    id: family,
+    label,
+    coverage,
+    markets,
+    summary: { available, total: markets.length, insufficient: markets.length - available }
+  };
+}
+
+/** Resultado y goles a partir del modelo Dixon-Coles ya existente. */
+function resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate }) {
+  const inputs = getMatchHistoryInputs(dataset, { homeTeamId, awayTeamId, leagueId, referenceDate });
+  const prediction = predictMatchDixonColes({
+    homeMatches: inputs.homeMatches,
+    awayMatches: inputs.awayMatches,
+    referenceDate
+  });
+  const sample = {
+    home: inputs.homeMatches.length,
+    away: inputs.awayMatches.length,
+    coverage: 1
+  };
+  const confidence = confidenceFor({
+    matches: Math.min(sample.home, sample.away),
+    dispersion: null,
+    coverage: 1
+  });
+
+  if (!prediction?.probabilities) {
+    return familyBlock({
+      family: "RESULT",
+      label: "Resultado y goles",
+      coverage: sample,
+      markets: [
+        marketEntry({
+          id: "result_1x2",
+          family: "RESULT",
+          label: "Resultado final (1X2)",
+          probabilities: null,
+          sample,
+          reason: prediction?.reason || "Muestra insuficiente de partidos de goles.",
+          confidence
+        })
+      ]
+    });
+  }
+
+  const p = prediction.probabilities;
+  const threeWay = [
+    { label: "Local", probability: p.homeWin },
+    { label: "Empate", probability: p.draw },
+    { label: "Visitante", probability: p.awayWin }
+  ];
+  const doubleChance = [
+    { label: "Local o empate", probability: p.homeWin + p.draw },
+    { label: "Local o visitante", probability: p.homeWin + p.awayWin },
+    { label: "Empate o visitante", probability: p.draw + p.awayWin }
+  ];
+
+  const markets = [
+    marketEntry({ id: "result_1x2", family: "RESULT", label: "Resultado final (1X2)", probabilities: threeWay, sample, model: "DIXON_COLES", confidence }),
+    marketEntry({ id: "result_double_chance", family: "RESULT", label: "Doble oportunidad", probabilities: doubleChance, sample, model: "DIXON_COLES", confidence })
+  ];
+
+  if (Number.isFinite(p.over25)) {
+    markets.push(
+      marketEntry({
+        id: "result_ou25",
+        family: "RESULT",
+        label: "Goles totales",
+        line: 2.5,
+        sample,
+        model: "DIXON_COLES",
+        confidence,
+        probabilities: [
+          { label: "Más de 2.5", probability: p.over25 },
+          { label: "Menos de 2.5", probability: p.under25 }
+        ]
+      })
+    );
+  }
+  if (Number.isFinite(p.bttsYes)) {
+    markets.push(
+      marketEntry({
+        id: "result_btts",
+        family: "RESULT",
+        label: "Ambos equipos marcan",
+        sample,
+        model: "DIXON_COLES",
+        confidence,
+        probabilities: [
+          { label: "Sí", probability: p.bttsYes },
+          { label: "No", probability: p.bttsNo ?? 1 - p.bttsYes }
+        ]
+      })
+    );
+  }
+
+  return familyBlock({ family: "RESULT", label: "Resultado y goles", coverage: sample, markets });
+}
+
+function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines }) {
+  const coverage = statsCoverage(records, ["corners"]);
+  const values = pairValues(records, (record, side) => record?.stats?.[side]?.corners);
+  const priorHome = mean(values.home);
+  const priorAway = mean(values.away);
+  const homeRates = teamStatRates(dataset, { teamId: homeTeamId, field: "corners", beforeDate: referenceDate, prior: priorHome });
+  const awayRates = teamStatRates(dataset, { teamId: awayTeamId, field: "corners", beforeDate: referenceDate, prior: priorAway });
+
+  const leagueMean = values.total.length ? values.total.reduce((a, b) => a + b, 0) / values.total.length : null;
+  const lambdaHome = Number.isFinite(homeRates.forMean) && Number.isFinite(awayRates.againstMean)
+    ? (homeRates.forMean + awayRates.againstMean) / 2
+    : null;
+  const lambdaAway = Number.isFinite(awayRates.forMean) && Number.isFinite(homeRates.againstMean)
+    ? (awayRates.forMean + homeRates.againstMean) / 2
+    : null;
+
+  const sample = {
+    matches: coverage.complete,
+    total: coverage.matches,
+    coverage: coverageRatio(coverage),
+    home: homeRates.matches,
+    away: awayRates.matches
+  };
+  const confidence = confidenceFor({
+    matches: coverage.complete,
+    dispersion: values.total.length >= MIN_MARKET_SAMPLE ? 1 : null,
+    coverage: coverageRatio(coverage)
+  });
+
+  if (values.total.length < MIN_MARKET_SAMPLE || !Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) {
+    return familyBlock({
+      family: "CORNERS",
+      label: "Corners",
+      coverage: sample,
+      markets: [
+        marketEntry({
+          id: "corners_total",
+          family: "CORNERS",
+          label: "Corners totales",
+          probabilities: null,
+          sample,
+          reason: `Datos insuficientes: ${values.total.length} partidos con corners (mínimo ${MIN_MARKET_SAMPLE}).`,
+          confidence
+        })
+      ]
+    });
+  }
+
+  const totalDistribution = distributionFor(values.total, lambdaHome + lambdaAway);
+  const homeDistribution = distributionFor(values.home, lambdaHome);
+  const awayDistribution = distributionFor(values.away, lambdaAway);
+  const model = totalDistribution?.type || "NONE";
+  const markets = [];
+
+  for (const line of lines.cornersTotal) {
+    markets.push(
+      overUnderMarket({ id: `corners_total_${line}`, family: "CORNERS", label: `Corners totales ${line}`, line, pmf: totalDistribution.pmf, sample, model, confidence })
+    );
+  }
+  for (const line of lines.cornersTeam) {
+    markets.push(overUnderMarket({ id: `corners_home_${line}`, family: "CORNERS", label: `Corners del local ${line}`, line, pmf: homeDistribution.pmf, sample, model, confidence }));
+    markets.push(overUnderMarket({ id: `corners_away_${line}`, family: "CORNERS", label: `Corners del visitante ${line}`, line, pmf: awayDistribution.pmf, sample, model, confidence }));
+  }
+  for (const line of lines.cornersHandicap) {
+    const handicap = handicapProbabilities(homeDistribution.pmf, awayDistribution.pmf, line);
+    const entries = [];
+    if (handicap.home > 0) entries.push({ label: `Local ${line > 0 ? "+" : ""}${line}`, probability: handicap.home });
+    if (handicap.away > 0) entries.push({ label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: handicap.away });
+    if (handicap.push > 0.0001) entries.push({ label: "Push", probability: handicap.push });
+    markets.push(marketEntry({ id: `corners_handicap_${line}`, family: "CORNERS", label: `Handicap de corners ${line}`, line, probabilities: entries, sample, model, confidence }));
+  }
+
+  const most = threeWayFromCounts(homeDistribution.pmf, awayDistribution.pmf);
+  markets.push(
+    marketEntry({
+      id: "corners_most",
+      family: "CORNERS",
+      label: "Equipo con más corners",
+      probabilities: [
+        { label: "Local", probability: most.home },
+        { label: "Empate", probability: most.draw },
+        { label: "Visitante", probability: most.away }
+      ],
+      sample,
+      model,
+      confidence
+    })
+  );
+
+  const firstHalf = pairValues(records, (record, side) => record?.stats?.halves?.first?.[side]?.corners);
+  if (firstHalf.total.length >= MIN_MARKET_SAMPLE) {
+    const halfDistribution = distributionFor(firstHalf.total, null);
+    for (const line of lines.cornersTotal) {
+      markets.push(
+        overUnderMarket({ id: `corners_1h_${line}`, family: "CORNERS", label: `Corners 1ª parte ${line}`, line, pmf: halfDistribution.pmf, sample, model: halfDistribution.type, confidence })
+      );
+    }
+  } else {
+    markets.push(
+      marketEntry({
+        id: "corners_1h",
+        family: "CORNERS",
+        label: "Corners por mitades",
+        probabilities: null,
+        sample,
+        reason: "Datos insuficientes: no hay corners por mitad en los históricos.",
+        confidence
+      })
+    );
+  }
+
+  return familyBlock({ family: "CORNERS", label: "Corners", coverage: sample, markets });
+}
+
+function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines }) {
+  const yellow = pairValues(records, (record, side) => record?.stats?.[side]?.yellowCards);
+  const red = pairValues(records, (record, side) => record?.stats?.[side]?.redCards);
+  const totalCards = pairValues(records, (record, side) => {
+    const y = record?.stats?.[side]?.yellowCards;
+    const r = record?.stats?.[side]?.redCards;
+    return Number.isFinite(y) && Number.isFinite(r) ? y + r : null;
+  });
+
+  const coverage = statsCoverage(records, ["yellowCards"]);
+  const priorHome = mean(yellow.home);
+  const priorAway = mean(yellow.away);
+  const homeRates = teamStatRates(dataset, { teamId: homeTeamId, field: "yellowCards", beforeDate: referenceDate, prior: priorHome });
+  const awayRates = teamStatRates(dataset, { teamId: awayTeamId, field: "yellowCards", beforeDate: referenceDate, prior: priorAway });
+
+  const lambdaHome = Number.isFinite(homeRates.forMean) && Number.isFinite(awayRates.againstMean)
+    ? (homeRates.forMean + awayRates.againstMean) / 2
+    : null;
+  const lambdaAway = Number.isFinite(awayRates.forMean) && Number.isFinite(homeRates.againstMean)
+    ? (awayRates.forMean + homeRates.againstMean) / 2
+    : null;
+
+  const sample = {
+    matches: coverage.complete,
+    total: coverage.matches,
+    coverage: coverageRatio(coverage),
+    home: homeRates.matches,
+    away: awayRates.matches
+  };
+  const confidence = confidenceFor({
+    matches: coverage.complete,
+    dispersion: totalCards.total.length >= MIN_MARKET_SAMPLE ? 1 : null,
+    coverage: coverageRatio(coverage)
+  });
+
+  if (totalCards.total.length < MIN_MARKET_SAMPLE || !Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) {
+    return familyBlock({
+      family: "CARDS",
+      label: "Tarjetas",
+      coverage: sample,
+      markets: [
+        marketEntry({
+          id: "cards_total",
+          family: "CARDS",
+          label: "Tarjetas totales",
+          probabilities: null,
+          sample,
+          reason: `Datos insuficientes: ${totalCards.total.length} partidos con tarjetas (mínimo ${MIN_MARKET_SAMPLE}).`,
+          confidence
+        })
+      ]
+    });
+  }
+
+  const totalDistribution = distributionFor(totalCards.total, lambdaHome + lambdaAway);
+  const homeDistribution = distributionFor(yellow.home, lambdaHome);
+  const awayDistribution = distributionFor(yellow.away, lambdaAway);
+  const yellowDistribution = distributionFor(yellow.total, null);
+  const redDistribution = distributionFor(red.total, null);
+  const model = totalDistribution.type;
+  const markets = [];
+
+  for (const line of lines.cardsTotal) {
+    markets.push(overUnderMarket({ id: `cards_total_${line}`, family: "CARDS", label: `Tarjetas totales ${line}`, line, pmf: totalDistribution.pmf, sample, model, confidence }));
+  }
+  for (const line of lines.yellowsTotal) {
+    markets.push(overUnderMarket({ id: `cards_yellow_${line}`, family: "CARDS", label: `Amarillas totales ${line}`, line, pmf: yellowDistribution.pmf, sample, model, confidence }));
+  }
+  for (const line of lines.redsTotal) {
+    markets.push(overUnderMarket({ id: `cards_red_${line}`, family: "CARDS", label: `Rojas totales ${line}`, line, pmf: redDistribution.pmf, sample, model, confidence }));
+  }
+  for (const line of lines.cardsTeam) {
+    markets.push(overUnderMarket({ id: `cards_home_${line}`, family: "CARDS", label: `Tarjetas del local ${line}`, line, pmf: homeDistribution.pmf, sample, model, confidence }));
+    markets.push(overUnderMarket({ id: `cards_away_${line}`, family: "CARDS", label: `Tarjetas del visitante ${line}`, line, pmf: awayDistribution.pmf, sample, model, confidence }));
+  }
+  for (const line of lines.cardsHandicap) {
+    const handicap = handicapProbabilities(homeDistribution.pmf, awayDistribution.pmf, line);
+    const entries = [];
+    if (handicap.home > 0) entries.push({ label: `Local ${line > 0 ? "+" : ""}${line}`, probability: handicap.home });
+    if (handicap.away > 0) entries.push({ label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: handicap.away });
+    if (handicap.push > 0.0001) entries.push({ label: "Push", probability: handicap.push });
+    markets.push(marketEntry({ id: `cards_handicap_${line}`, family: "CARDS", label: `Handicap de tarjetas ${line}`, line, probabilities: entries, sample, model, confidence }));
+  }
+
+  const firstHalf = pairValues(records, (record, side) => {
+    const y = record?.stats?.halves?.first?.[side]?.yellowCards;
+    const r = record?.stats?.halves?.first?.[side]?.redCards;
+    return Number.isFinite(y) && Number.isFinite(r) ? y + r : null;
+  });
+  if (firstHalf.total.length >= MIN_MARKET_SAMPLE) {
+    const halfDistribution = distributionFor(firstHalf.total, null);
+    for (const line of lines.cardsTotal) {
+      markets.push(overUnderMarket({ id: `cards_1h_${line}`, family: "CARDS", label: `Tarjetas 1ª parte ${line}`, line, pmf: halfDistribution.pmf, sample, model: halfDistribution.type, confidence }));
+    }
+  } else {
+    markets.push(
+      marketEntry({
+        id: "cards_1h",
+        family: "CARDS",
+        label: "Tarjetas por mitades",
+        probabilities: null,
+        sample,
+        reason: "Datos insuficientes: no hay tarjetas por mitad en los históricos.",
+        confidence
+      })
+    );
+  }
+
+  return familyBlock({ family: "CARDS", label: "Tarjetas", coverage: sample, markets });
+}
+
+function shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines }) {
+  const shots = pairValues(records, (record, side) => record?.stats?.[side]?.shotsTotal);
+  const onTarget = pairValues(records, (record, side) => record?.stats?.[side]?.shotsOnTarget);
+  const fouls = pairValues(records, (record, side) => record?.stats?.[side]?.fouls);
+  const offsides = pairValues(records, (record, side) => record?.stats?.[side]?.offsides);
+  const coverage = statsCoverage(records, ["shotsTotal"]);
+
+  const sample = {
+    matches: coverage.complete,
+    total: coverage.matches,
+    coverage: coverageRatio(coverage)
+  };
+  const confidence = confidenceFor({ matches: coverage.complete, dispersion: 1, coverage: coverageRatio(coverage) });
+  const markets = [];
+
+  const build = ({ id, label, values, lines: lineSet }) => {
+    if (values.total.length < MIN_MARKET_SAMPLE) {
+      markets.push(
+        marketEntry({ id, family: "SHOTS", label, probabilities: null, sample, reason: `Datos insuficientes: ${values.total.length} partidos con el dato.`, confidence })
+      );
+      return;
+    }
+    const distribution = distributionFor(values.total, null);
+    if (!distribution) {
+      markets.push(
+        marketEntry({ id, family: "SHOTS", label, probabilities: null, sample, reason: "Datos insuficientes: la media observada es cero.", confidence })
+      );
+      return;
+    }
+    for (const line of lineSet) {
+      markets.push(overUnderMarket({ id: `${id}_${line}`, family: "SHOTS", label: `${label} ${line}`, line, pmf: distribution.pmf, sample, model: distribution.type, confidence }));
+    }
+  };
+
+  build({ id: "shots_total", label: "Tiros totales", values: shots, lines: lines.shotsTotal });
+  build({ id: "shots_on_target", label: "Tiros a puerta", values: onTarget, lines: lines.shotsOnTarget });
+  build({ id: "fouls_total", label: "Faltas totales", values: fouls, lines: lines.foulsTotal });
+  build({ id: "offsides_total", label: "Fueras de juego", values: offsides, lines: lines.offsidesTotal });
+
+  const homeShots = teamStatRates(dataset, { teamId: homeTeamId, field: "shotsTotal", beforeDate: referenceDate, prior: mean(shots.home) });
+  const awayShots = teamStatRates(dataset, { teamId: awayTeamId, field: "shotsTotal", beforeDate: referenceDate, prior: mean(shots.away) });
+  const teamShotMarket = (side, rates, values) => {
+    if (!Number.isFinite(rates.forMean) || rates.matches < MIN_MARKET_SAMPLE) return;
+    const distribution = distributionFor(values, rates.forMean);
+    if (!distribution) {
+      markets.push(marketEntry({ id: `shots_${side}`, family: "SHOTS", label: `Tiros del ${side === "home" ? "local" : "visitante"}`, probabilities: null, sample, reason: "Datos insuficientes: la media observada es cero.", confidence }));
+      return;
+    }
+    for (const line of lines.shotsTeam) {
+      markets.push(overUnderMarket({ id: `shots_${side}_${line}`, family: "SHOTS", label: `Tiros del ${side === "home" ? "local" : "visitante"} ${line}`, line, pmf: distribution.pmf, sample, model: distribution.type, confidence }));
+    }
+  };
+  teamShotMarket("home", homeShots, shots.home);
+  teamShotMarket("away", awayShots, shots.away);
+
+  return familyBlock({ family: "SHOTS", label: "Tiros y estadísticas", coverage: sample, markets });
+}
+
+function playersFamily({ records, homeTeamId, awayTeamId, lines }) {
+  const byPlayer = new Map();
+  for (const record of records) {
+    const players = Array.isArray(record?.players) ? record.players : [];
+    for (const player of players) {
+      if (String(player.teamId) !== String(homeTeamId) && String(player.teamId) !== String(awayTeamId)) continue;
+      if (!Number.isFinite(player.minutes) || player.minutes <= 0) continue;
+      const entry = byPlayer.get(String(player.playerId)) || {
+        playerId: player.playerId,
+        teamId: player.teamId,
+        name: player.name,
+        matches: 0,
+        shots: [],
+        shotsOnTarget: [],
+        cards: [],
+        fouls: []
+      };
+      entry.matches += 1;
+      entry.shots.push(player.shotsTotal ?? 0);
+      entry.shotsOnTarget.push(player.shotsOnTarget ?? 0);
+      entry.cards.push((player.yellowCards ?? 0) + (player.redCards ?? 0));
+      entry.fouls.push(player.foulsCommitted ?? 0);
+      byPlayer.set(String(player.playerId), entry);
+    }
+  }
+
+  const eligible = [...byPlayer.values()].filter((entry) => entry.matches >= 5);
+  const sample = { matches: eligible.length, total: byPlayer.size, coverage: eligible.length / Math.max(1, byPlayer.size) };
+
+  if (eligible.length === 0) {
+    return familyBlock({
+      family: "PLAYERS",
+      label: "Jugadores",
+      coverage: sample,
+      markets: [
+        marketEntry({
+          id: "players_unavailable",
+          family: "PLAYERS",
+          label: "Mercados de jugador",
+          probabilities: null,
+          sample,
+          reason: "Datos insuficientes: no hay estadísticas de jugador con al menos 5 apariciones.",
+          confidence: { level: "INSUFICIENTE", score: 0, reasons: ["Sin estadísticas de jugador."] }
+        })
+      ]
+    });
+  }
+
+  const markets = [];
+  for (const entry of eligible.slice(0, 12)) {
+    const confidence = confidenceFor({ matches: entry.matches, dispersion: 1, coverage: 1 });
+    const build = (idSuffix, labelSuffix, values, lineSet) => {
+      const distribution = distributionFor(values, null);
+      if (!distribution) {
+        markets.push(
+          marketEntry({
+            id: `player_${entry.playerId}_${idSuffix}`,
+            family: "PLAYERS",
+            label: `${entry.name || entry.playerId} · ${labelSuffix}`,
+            probabilities: null,
+            sample: { matches: entry.matches, total: entry.matches, coverage: 1 },
+            reason: "Datos insuficientes: el jugador no registra este dato.",
+            confidence
+          })
+        );
+        return;
+      }
+      for (const line of lineSet) {
+        markets.push(
+          overUnderMarket({
+            id: `player_${entry.playerId}_${idSuffix}_${line}`,
+            family: "PLAYERS",
+            label: `${entry.name || entry.playerId} · ${labelSuffix} ${line}`,
+            line,
+            pmf: distribution.pmf,
+            sample: { matches: entry.matches, total: entry.matches, coverage: 1 },
+            model: distribution.type,
+            confidence
+          })
+        );
+      }
+    };
+    build("shots", "tiros", entry.shots, lines.playerShots);
+    build("sot", "tiros a puerta", entry.shotsOnTarget, lines.playerShotsOnTarget);
+    build("cards", "tarjetas", entry.cards, lines.playerCards);
+    build("fouls", "faltas", entry.fouls, lines.playerFouls);
+  }
+
+  return familyBlock({ family: "PLAYERS", label: "Jugadores", coverage: sample, markets });
+}
+
+/**
+ * Evalúa todas las familias disponibles para un partido.
+ * `odds` permite adjuntar cuotas reales introducidas por el usuario.
+ */
+export function evaluateMarkets({
+  homeTeamId,
+  awayTeamId,
+  leagueId = null,
+  referenceDate,
+  dataset = [],
+  lines = {},
+  odds = null
+} = {}) {
+  const mergedLines = { ...DEFAULT_LINES, ...lines };
+  const records = before(dataset, referenceDate);
+
+  const families = [
+    resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate }),
+    cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
+    cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
+    shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
+    playersFamily({ records, homeTeamId, awayTeamId, lines: mergedLines })
+  ];
+
+  const result = { referenceDate, families, summary: { available: 0, total: 0, insufficient: 0 } };
+  for (const family of families) {
+    result.summary.available += family.summary.available;
+    result.summary.total += family.summary.total;
+    result.summary.insufficient += family.summary.insufficient;
+  }
+
+  if (odds) applyOdds(result, odds);
+  return result;
+}
+
+/**
+ * Adjunta cuotas del usuario y calcula valor esperado.
+ * `odds`: { [marketId]: { [selectionLabel]: number } } o { [marketId]: number[] }.
+ */
+export function applyOdds(evaluation, odds) {
+  for (const family of evaluation.families) {
+    for (const market of family.markets) {
+      const entry = odds?.[market.id];
+      if (!entry || !market.available) continue;
+      const selections = market.probabilities.map((selection) => {
+        const value = Array.isArray(entry) ? entry[market.probabilities.indexOf(selection)] : entry[selection.label];
+        const userOdds = Number(value);
+        if (!Number.isFinite(userOdds) || userOdds <= 1) {
+          return { ...selection, userOdds: null, expectedValue: null };
+        }
+        return {
+          ...selection,
+          userOdds,
+          expectedValue: expectedValue(selection.probability, userOdds)
+        };
+      });
+      market.probabilities = selections;
+      market.userOdds = selections.map((selection) => selection.userOdds);
+      const best = selections.reduce(
+        (acc, selection) => (Number.isFinite(selection.expectedValue) && (!acc || selection.expectedValue > acc.expectedValue) ? selection : acc),
+        null
+      );
+      market.expectedValue = best ? best.expectedValue : null;
+    }
+  }
+  return evaluation;
+}

@@ -120,7 +120,7 @@
         </div>
         <section class="panel manual-analysis-panel" aria-labelledby="market-analysis-title">
           <div class="panel-head"><div><div class="eyebrow">EVALUADOR MULTIMERCADO</div><h3 id="market-analysis-title">Analizar mercados del partido</h3></div><span class="tag warning">MODELO EXPERIMENTAL</span></div>
-          <p class="subtle">Introduce promedios reales recientes. Se activan 1X2, doble oportunidad, goles y ambos marcan. Hándicaps se derivan de la distribución Poisson; córners, tarjetas y jugador quedan pendientes porque requieren datos específicos.</p>
+          <p class="subtle">Introduce promedios reales recientes. Se activan 1X2, doble oportunidad, goles y ambos marcan; los hándicaps se derivan de la distribución Poisson. Córners, tarjetas, tiros y jugadores se evalúan en el panel «Mercados estadísticos» con sus propios datos.</p>
           <form id="market-analysis-form" class="form-grid">
             <label>Equipo local<input name="home" required maxlength="60" placeholder="Ej. Arsenal"></label><label>Equipo visitante<input name="away" required maxlength="60" placeholder="Ej. Chelsea"></label>
             <label>Local: goles marcados / partido<input name="homeFor" type="number" min="0" max="8" step="0.01" required placeholder="1.80"></label><label>Local: goles recibidos / partido<input name="homeAgainst" type="number" min="0" max="8" step="0.01" required placeholder="0.90"></label>
@@ -135,6 +135,21 @@
           <label class="wide">Cuotas (una casa por línea)<textarea id="odds-input" rows="4" maxlength="800" placeholder="Pinnacle 2.10 3.40 3.60&#10;Bet365 2.05 3.50 3.70"></textarea></label>
           <div class="form-actions wide"><button class="primary-btn" type="button" id="odds-compare-btn">Comparar cuotas <span>→</span></button></div>
           <div id="odds-output" aria-live="polite"></div>
+        </section>
+        <section class="panel manual-analysis-panel" aria-labelledby="stat-markets-title">
+          <div class="panel-head"><div><div class="eyebrow">MOTOR POR FAMILIAS</div><h3 id="stat-markets-title">Mercados estadísticos</h3></div><span class="tag warning">NO VALIDADO</span></div>
+          <p class="subtle">Corners, tarjetas, tiros, faltas y jugadores se evalúan con sus propios datos y su propio modelo. Si una familia no tiene muestra suficiente se muestra «Datos insuficientes»; nunca se deriva de los goles.</p>
+          <form id="stat-markets-form" class="form-grid">
+            <label>Equipo local (ID o nombre)<input id="stat-markets-home" required maxlength="60" placeholder="Ej. 50"></label>
+            <label>Equipo visitante (ID o nombre)<input id="stat-markets-away" required maxlength="60" placeholder="Ej. 49"></label>
+            <label>Liga (opcional)<input id="stat-markets-league" type="number" min="1" max="999" step="1" placeholder="39"></label>
+            <label>Fecha de referencia<input id="stat-markets-reference" type="date"></label>
+            <div class="form-actions wide"><button class="primary-btn" type="submit">Evaluar mercados <span>→</span></button></div>
+          </form>
+          <p id="stat-markets-status" class="historical-import-status" aria-live="polite">Sin evaluación. Los históricos deben incluir estadísticas de corners, tarjetas o tiros.</p>
+          <div class="market-tabs" id="stat-markets-tabs" role="tablist"></div>
+          <div id="stat-markets-results" class="market-results" aria-live="polite"></div>
+          <div id="stat-markets-validation" class="market-validation" aria-live="polite"></div>
         </section>
         <div class="notice"><span>⚑</span><div><b>Regla de abstención</b><p>Un mercado sin estadísticas específicas, cuota verificable o contexto suficiente no se fuerza: se marca como no evaluable o revisión pendiente.</p></div></div>
       </section>
@@ -227,6 +242,16 @@
           <div id="historical-integrity" class="historical-integrity" aria-live="polite"></div>
           <div class="form-actions"><button class="secondary-btn" id="historical-backtest-btn" type="button">Calcular backtest local</button></div>
           <div id="historical-backtest" class="historical-backtest" aria-live="polite"></div>
+          <div class="historical-stats-block">
+            <h4>Estadísticas de partido (opcional)</h4>
+            <p>CSV o JSON con fixtureId y corners, tarjetas, tiros, faltas o fueras de juego. Solo enriquece partidos ya importados: no crea partidos.</p>
+            <div class="form-actions">
+              <input id="historical-stats-file" type="file" accept=".json,.csv,application/json,text/csv">
+              <button class="secondary-btn" id="historical-stats-preview-btn" type="button">Previsualizar estadísticas</button>
+              <button class="secondary-btn" id="historical-stats-confirm-btn" type="button" disabled>Confirmar estadísticas</button>
+            </div>
+            <div id="historical-stats-preview" class="historical-preview" hidden></div>
+          </div>
           <div class="security-note">La casilla es una declaración del usuario. AXIOM valida esquema, IDs, fechas, resultados, estados, duplicados y conflictos de calendario, y calcula un SHA-256 del contenido, pero no certifica la autenticidad del archivo. Los datos importados quedan como procedencia no verificada y el modelo no se declara validado automáticamente.</div>
         </article>
         <article class="panel integration-panel">
@@ -251,7 +276,9 @@
     import { getMatchHistoryInputs } from "./engine/historical-store.js";
     import { normalizeApiFixture } from "./engine/historical-ingestion.js";
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
-    import { applyImport, buildImportManifests, buildImportPreview, summarizeProvenance } from "./engine/manual-import.js";
+    import { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance } from "./engine/manual-import.js";
+    import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
+    import { validateFamily } from "./engine/family-validation.js";
     import { createBrowserDatasetStore } from "./engine/dataset-store.js";
     import { runWalkForwardBacktest } from "./engine/backtest.js";
     import { evaluateModelValidationStatus } from "./engine/model-validation.js";
@@ -261,7 +288,8 @@
     import { attachOpponentStrength, computeTeamRatings } from "./engine/team-strength.js";
     window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics, parseOddsLines, compareOdds, computeTeamRatings, attachOpponentStrength };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
-    window.AXIOM_IMPORT = { applyImport, buildImportManifests, buildImportPreview, summarizeProvenance, createBrowserDatasetStore };
+    window.AXIOM_IMPORT = { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance, createBrowserDatasetStore };
+    window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets, validateFamily };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));
