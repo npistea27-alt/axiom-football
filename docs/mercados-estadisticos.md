@@ -119,6 +119,11 @@ La devolución no se publica como una selección apostable: aparece como nota en
 cada selección («devolución X%»). Antes se generaba una entrada «Exacto 9» con
 cuota justa `1 / p_devolver`, que era un mercado inexistente; se eliminó.
 
+La misma fórmula se usa en todos los mercados con línea
+(`engine/market-models.js`) y en el evaluador 1X2 (`engine/value-engine.js`,
+donde `push` vale 0). El umbral de aprobación es **EV ≥ +5 %**
+(`minEvThreshold = 0.05`), el mismo número que anuncia la vista Clasificación.
+
 ## Liquidación de tarjetas
 
 El mismo dato se liquida distinto según la casa. El motor no elige por ti:
@@ -138,12 +143,54 @@ Reglas explícitas:
   con el total liquidado.
 - Una roja ausente en el archivo se cuenta como 0 y el mercado lo declara; sin
   amarillas no hay dato y el mercado queda insuficiente.
-- Una segunda amarilla que el proveedor reporte como amarilla + roja se cuenta
-  según el perfil elegido: AXIOM no adivina si la casa la trata como expulsión
-  directa. Si tu casa usa otra regla, añade un perfil en
-  `CARD_SETTLEMENT_PROFILES` y pásalo como `cardSettlement`.
 - Un perfil desconocido cae en `STANDARD` y la evaluación lo marca con
   `cardSettlement.fallback = true`.
+
+### Segunda amarilla
+
+AXIOM **no reinterpreta** las tarjetas: suma los campos `yellowCards` y
+`redCards` tal como vienen en el archivo, ponderados por el perfil.
+
+| Lo que trae el archivo | `STANDARD` | `RED_DOUBLE` | `YELLOW_ONLY` |
+|---|---|---|---|
+| 2 amarillas, 0 rojas | 2 | 2 | 2 |
+| 2 amarillas + 1 roja (segunda amarilla registrada como roja) | 3 | 4 | 2 |
+| 0 amarillas + 1 roja directa | 1 | 2 | 0 |
+
+Consecuencias que hay que aceptar antes de usar el mercado:
+
+1. Si el proveedor cuenta la segunda amarilla como una sola tarjeta (sin fila
+   de roja), el archivo trae `yellowCards = 2, redCards = 0` y AXIOM cuenta 2.
+   Es correcto para las casas que cuentan 2 y corto para las que cuentan 1.
+2. Si el proveedor la cuenta como amarilla + roja, el archivo trae
+   `yellowCards = 2, redCards = 1` y AXIOM cuenta 3 con `STANDARD`. Es correcto
+   para las casas que liquidan amarilla + roja, y largo para las que solo
+   cuentan la amarilla.
+3. `YELLOW_ONLY` ignora las rojas, así que da igual cómo venga la segunda
+   amarilla: solo cuentan las filas de amarillas.
+4. AXIOM no detecta el caso «segunda amarilla» de forma explícita: no hay
+   marcador en el esquema. La única forma de saberlo es que el archivo traiga
+   amarillas = 2 y rojas ≥ 1 en el mismo equipo.
+
+### Limitaciones según las reglas de la casa
+
+Estas variantes **no están cubiertas** y el mercado no debe usarse como si lo
+estuvieran:
+
+- Casas que cuentan la segunda amarilla como **1 tarjeta** (no existe perfil).
+- Casas que excluyen las tarjetas del banquillo o del cuerpo técnico: si el
+  archivo las incluye, el total sale alto.
+- Casas que liquidan tarjetas **solo del tiempo reglamentario** frente a las que
+  incluyen prórroga: los mercados de copa no distinguen.
+- Casas que cuentan doble la roja **solo si es directa**: `RED_DOUBLE` la aplica
+  a cualquier roja.
+- Umbrales de liquidación distintos (por ejemplo, «más de 4.5» liquidado con
+  tarjetas de ambos equipos y expulsiones del árbitro): AXIOM solo modela
+  jugadores de los dos equipos.
+
+Para cubrir una variante nueva: añade el perfil en `CARD_SETTLEMENT_PROFILES`
+(`engine/market-models.js`), pásalo como `cardSettlement` y añade una prueba en
+`tests/cards-settlement.test.js`.
 
 ## Validación por familia
 

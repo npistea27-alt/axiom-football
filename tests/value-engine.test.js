@@ -71,6 +71,51 @@ test("una muestra de calidad LOW impide aprobar aunque haya EV", () => {
   assert.equal(result.decision, VALUE_DECISIONS.NO_VALUE);
 });
 
+test("el umbral de aprobación es el +5 % que anuncia la interfaz", () => {
+  const borderline = evaluateMarketValue({
+    modelProbability: 0.43,
+    decimalOdds: 2.4,
+    sampleQuality: "HIGH",
+    isValidated: true
+  });
+  assert.ok(borderline.expectedValue > 0.03 && borderline.expectedValue < 0.05, `EV ${borderline.expectedValue}`);
+  assert.equal(borderline.decision, VALUE_DECISIONS.NO_VALUE, "un 3 % no llega al +5 % mostrado en la PWA");
+
+  const enough = evaluateMarketValue({
+    modelProbability: 0.45,
+    decimalOdds: 2.4,
+    sampleQuality: "HIGH",
+    isValidated: true
+  });
+  assert.equal(enough.decision, VALUE_DECISIONS.VALUE_BET);
+});
+
+test("la devolución se descuenta de la cuota justa y del valor esperado", () => {
+  const result = evaluateMarketValue({
+    modelProbability: 0.4,
+    decimalOdds: 2,
+    push: 0.2,
+    sampleQuality: "HIGH",
+    isValidated: true
+  });
+  assert.equal(result.fairOdds, 2, "sin descontar la devolución la cuota justa sería 2.5");
+  assert.equal(result.expectedValue, 0);
+
+  const noOdds = evaluateMarketValue({ modelProbability: 0.4, push: 0.2 });
+  assert.equal(noOdds.decision, VALUE_DECISIONS.ODDS_UNAVAILABLE);
+  assert.equal(noOdds.fairOdds, 2);
+
+  const allRefunded = evaluateMarketValue({ modelProbability: 0.4, decimalOdds: 2, push: 1 });
+  assert.equal(allRefunded.decision, VALUE_DECISIONS.INSUFFICIENT_DATA);
+  assert.equal(allRefunded.expectedValue, null);
+});
+
+test("sin push explícito el 1X2 conserva la fórmula clásica", () => {
+  const result = evaluateMarketValue({ modelProbability: 0.5, decimalOdds: 2.2, isValidated: true, sampleQuality: "HIGH" });
+  assert.equal(result.fairOdds, 2);
+  assert.equal(result.expectedValue, 0.1);
+});
+
 test("el overround solo se calcula con cuotas decimales válidas", () => {
   assert.equal(computeBookmakerOverround([1.9, 3.4, 4.2]), 0.0585);
   assert.equal(computeBookmakerOverround([1.0, 3.4]), null);

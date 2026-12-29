@@ -127,3 +127,17 @@ test("el panel declara la devolución y el perfil de tarjetas", () => {
   assert.match(app, /no es una recomendación/);
   assert.match(app, /cardSettlement: settlement/);
 });
+
+test("las reglas de aprobación usan las fórmulas con devolución", () => {
+  assert.match(html, /<code>\(1 − devolución\) \/ P<\/code>/);
+  assert.match(html, /<code>1\.05 × \(1 − devolución\) \/ P<\/code>/);
+  assert.match(html, /<code>\(P × cuota\) − \(1 − devolución\)<\/code>/);
+  assert.doesNotMatch(html, /<code>1 \/ P<\/code>/, "no debe quedar la cuota justa antigua");
+  assert.doesNotMatch(html, /<code>\(P × cuota\) − 1<\/code>/, "no debe quedar el EV antiguo");
+});
+
+test("la liquidación de tarjetas explica la segunda amarilla", () => {
+  assert.match(html, /Segunda amarilla y liquidación/);
+  assert.match(html, /cuenta 2 con «Amarilla 1 · roja 1», 3 con «Amarilla 1 · roja 2» y 1 con «Solo amarillas»/);
+  assert.match(html, /Si tu casa liquida distinto/);
+});

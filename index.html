@@ -153,6 +153,7 @@
             </label>
             <div class="form-actions wide"><button class="primary-btn" type="submit">Evaluar mercados <span>→</span></button></div>
           </form>
+          <div class="security-note"><b>Segunda amarilla y liquidación.</b> AXIOM no reinterpreta las tarjetas: usa <code>yellowCards</code> y <code>redCards</code> tal como vienen en el archivo y las pondera con el perfil elegido. Una segunda amarilla que el proveedor registre como amarilla + roja cuenta 2 con «Amarilla 1 · roja 1», 3 con «Amarilla 1 · roja 2» y 1 con «Solo amarillas». Una roja directa cuenta según el perfil de rojas. Si tu casa liquida distinto (por ejemplo, segunda amarilla = 1 tarjeta), ese perfil no existe todavía: el mercado se mostraría con una regla que no coincide con tu casa.</div>
           <p id="stat-markets-status" class="historical-import-status" aria-live="polite">Sin evaluación. Los históricos deben incluir estadísticas de corners, tarjetas o tiros.</p>
           <div class="market-tabs" id="stat-markets-tabs" role="tablist"></div>
           <div id="stat-markets-results" class="market-results" aria-live="polite"></div>
@@ -169,7 +170,7 @@
           <article class="class-card none"><div class="class-symbol">—</div><b>SIN APUESTA</b><p>Ningún mercado supera el umbral de evidencia y valor. La abstención es una decisión válida.</p></article>
           <article class="class-card review"><div class="class-symbol">◷</div><b>REVISIÓN PENDIENTE</b><p>Falta información crítica. La selección no se confirma hasta la revisión T−30 con alineaciones oficiales.</p></article>
         </div>
-        <article class="panel formula-panel"><div class="eyebrow">FILTROS MATEMÁTICOS</div><h3>Reglas de aprobación</h3><div class="formula-list"><div><span>Cuota justa</span><code>1 / P</code></div><div><span>Cuota mínima de seguridad</span><code>1.05 / P</code></div><div><span>Valor esperado</span><code>(P × cuota) − 1</code></div></div><p class="subtle">P = probabilidad propia expresada entre 0 y 1. Una cuota de consenso no se considera cuota ejecutable. Sin cuota verificable: SIN CUOTA — NO APROBADA.</p></article>
+        <article class="panel formula-panel"><div class="eyebrow">FILTROS MATEMÁTICOS</div><h3>Reglas de aprobación</h3><div class="formula-list"><div><span>Cuota justa</span><code>(1 − devolución) / P</code></div><div><span>Cuota mínima de seguridad</span><code>1.05 × (1 − devolución) / P</code></div><div><span>Valor esperado</span><code>(P × cuota) − (1 − devolución)</code></div></div><p class="subtle">P = probabilidad de ganar, entre 0 y 1. devolución = probabilidad de que la apuesta se devuelva: 0 en 1X2 y en líneas .5, mayor que 0 en líneas enteras. Con devolución 0 las fórmulas vuelven a 1 / P y (P × cuota) − 1. Una cuota de consenso no se considera cuota ejecutable. Sin cuota verificable: SIN CUOTA — NO APROBADA.</p></article>
       </section>
 
       <section class="view" id="view-seguimiento">

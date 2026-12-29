@@ -164,6 +164,8 @@ export function compareOdds(books, { modelProbs = null } = {}) {
 
   let value = null;
   if (modelProbs && typeof modelProbs === "object") {
+    // Solo 1X2: no existe devolución (push), así que la cuota justa es 1/p
+    // y el EV es p × cuota − 1. Los mercados con línea usan market-models.js.
     value = MARKETS.map((market) => {
       const probability = modelProbs[market];
       const price = best[market]?.price ?? null;

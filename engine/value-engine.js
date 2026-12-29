@@ -20,13 +20,19 @@ export function computeBookmakerOverround(oddsArray) {
   return Number((impliedSum - 1).toFixed(4));
 }
 
+/**
+ * Valor de una selección frente a una cuota. `push` es la probabilidad de
+ * devolución (0 en 1X2 y en líneas .5): se descuenta del coste y de la cuota
+ * justa, igual que en `engine/market-models.js`.
+ */
 export function evaluateMarketValue({
   modelProbability,
   decimalOdds,
   sampleQuality = "LOW",
   uncertainty = 0.5,
-  minEvThreshold = 0.03,
-  isValidated = false
+  minEvThreshold = 0.05,
+  isValidated = false,
+  push = 0
 }) {
   if (!Number.isFinite(modelProbability) || modelProbability <= 0 || modelProbability >= 1) {
     return {
@@ -39,11 +45,24 @@ export function evaluateMarketValue({
     };
   }
 
+  const refund = Number.isFinite(push) ? Math.min(1, Math.max(0, push)) : 0;
+  if (refund >= 1) {
+    return {
+      decision: VALUE_DECISIONS.INSUFFICIENT_DATA,
+      impliedProbability: null,
+      fairOdds: null,
+      edge: null,
+      expectedValue: null,
+      uncertainty
+    };
+  }
+  const fairOddsValue = (1 - refund) / modelProbability;
+
   if (!Number.isFinite(decimalOdds) || decimalOdds <= 1.0) {
     return {
       decision: VALUE_DECISIONS.ODDS_UNAVAILABLE,
       impliedProbability: null,
-      fairOdds: Number((1 / modelProbability).toFixed(3)),
+      fairOdds: Number(fairOddsValue.toFixed(3)),
       edge: null,
       expectedValue: null,
       uncertainty
@@ -51,9 +70,9 @@ export function evaluateMarketValue({
   }
 
   const impliedProbability = 1 / decimalOdds;
-  const fairOdds = 1 / modelProbability;
+  const fairOdds = fairOddsValue;
   const edge = modelProbability - impliedProbability;
-  const expectedValue = modelProbability * decimalOdds - 1;
+  const expectedValue = modelProbability * decimalOdds - (1 - refund);
 
   let decision = VALUE_DECISIONS.NO_VALUE;
   if (!isValidated || sampleQuality === "INSUFFICIENT") {
