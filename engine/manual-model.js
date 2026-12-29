@@ -18,9 +18,26 @@ export const MAX_LAMBDA = 4.5;
 export const MAX_GOALS_INPUT = 8;
 export const MIN_SAMPLE_INPUT = 1;
 export const MAX_SAMPLE_INPUT = 30;
+export const MAX_LEAGUE_LENGTH = 80;
 
 function clampLambda(value) {
   return Math.max(MIN_LAMBDA, Math.min(MAX_LAMBDA, value));
+}
+
+/**
+ * Normaliza la competición opcional: acepta texto o un id numérico, descarta
+ * objetos/booleanos, elimina caracteres de control y limita la longitud para
+ * que un valor inválido nunca llegue a la interfaz ni rompa el cálculo.
+ */
+export function normalizeLeague(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_LEAGUE_LENGTH)
+    .trim();
 }
 
 function normalizeName(value) {
@@ -138,7 +155,7 @@ export function summarizeScoreMatrix(matrix) {
 export function runManualAnalysis(input = {}) {
   const home = String(input.home ?? "").trim();
   const away = String(input.away ?? "").trim();
-  const league = String(input.league ?? "").trim();
+  const league = normalizeLeague(input.league);
   const sample = Number(input.sample);
   const homeFor = Number(input.homeFor);
   const homeAgainst = Number(input.homeAgainst);

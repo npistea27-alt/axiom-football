@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 
 import {
   MANUAL_MAX_GOALS,
+  MAX_LEAGUE_LENGTH,
   MAX_LAMBDA,
   MIN_LAMBDA,
   buildScoreMatrix,
   estimateExpectedGoals,
+  normalizeLeague,
   poissonPmf,
   runManualAnalysis,
   summarizeScoreMatrix
@@ -160,4 +162,27 @@ test("rechaza entradas inválidas con un mensaje explícito", () => {
   for (const [input, pattern] of cases) {
     assert.throws(() => runManualAnalysis(input), pattern);
   }
+});
+
+test("normalizeLeague descarta valores ausentes o inválidos", () => {
+  for (const value of [undefined, null, "", "   ", {}, [], true, false, Number.NaN, Infinity]) {
+    assert.equal(normalizeLeague(value), "", `valor inválido aceptado: ${String(value)}`);
+  }
+});
+
+test("normalizeLeague conserva ids numéricos y limpia texto", () => {
+  assert.equal(normalizeLeague(39), "39");
+  assert.equal(normalizeLeague(0), "0");
+  assert.equal(normalizeLeague("  Premier   League  "), "Premier League");
+  assert.equal(normalizeLeague("Liga\u0000BetPlay"), "Liga BetPlay");
+  assert.equal(normalizeLeague("x".repeat(200)).length, MAX_LEAGUE_LENGTH);
+});
+
+test("runManualAnalysis sanea la competición sin alterar el cálculo", () => {
+  const invalid = runManualAnalysis({ ...TYPICAL_INPUT, league: { name: "Premier League" } });
+  assert.equal(invalid.league, "");
+  assert.equal(invalid.markets.homeWin, runManualAnalysis(TYPICAL_INPUT).markets.homeWin);
+
+  const missing = runManualAnalysis({ ...TYPICAL_INPUT, league: undefined });
+  assert.equal(missing.league, "");
 });
