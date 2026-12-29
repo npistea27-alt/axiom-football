@@ -599,8 +599,13 @@ function renderSelectedMatchAnalysis(fixture) {
     awayTeamId: fixture.away?.id ?? null,
     homeTeam: fixture.home?.name || "Local",
     awayTeam: fixture.away?.name || "Visitante",
-    homeMatches: [],
-    awayMatches: [],
+    ...window.AXIOM_HISTORY.getMatchHistoryInputs(readHistoricalDataset(), {
+      homeTeamId: fixture.home?.id ?? null,
+      awayTeamId: fixture.away?.id ?? null,
+      leagueId: fixture.leagueId ?? null,
+      referenceDate: fixture.date || new Date().toISOString(),
+      limit: 20
+    }),
     referenceDate: fixture.date || new Date().toISOString(),
     isModelValidated: false
   });
@@ -661,19 +666,74 @@ function renderSystemQualityPanel() {
   if (!container) return;
   const analytics = window.AXIOM_ANALYTICS;
   if (!analytics || typeof analytics.renderModelQualityPanel !== "function") return;
+  const dataset = readHistoricalDataset();
+  const checked = window.AXIOM_HISTORY?.validateHistoricalDataset(dataset);
+  const realMatches = checked?.summary?.realCount || 0;
+  const leaguesCovered = new Set((checked?.real || []).map((r) => Number(r.leagueId))).size;
   container.innerHTML = analytics.renderModelQualityPanel({
-    dataOrigin: "UNAVAILABLE",
+    dataOrigin: realMatches ? "REAL" : "UNAVAILABLE",
     isModelValidated: false,
-    datasetVersion: "0.0.0-empty",
+    datasetVersion: realMatches ? "local-import-v1" : "0.0.0-empty",
     oddsStatus: "No conectadas",
-    realMatches: 0,
-    leaguesCovered: 0,
-    incompleteCount: 0,
-    brier1X2: "N/D",
-    logLoss1X2: "N/D",
-    evaluated: 0
+    realMatches,
+    leaguesCovered,
+    incompleteCount: checked?.summary?.incompleteCount || 0,
+    brier1X2: "N/D", logLoss1X2: "N/D", evaluated: 0
   });
+  const status = $("#historical-import-status");
+  if (status) status.textContent = realMatches
+    ? `${realMatches} partidos importados · ${leaguesCovered} ligas. La procedencia depende del archivo aportado; no está verificada criptográficamente.`
+    : "No hay históricos reales cargados. Importa un JSON exportado desde API-Football.";
 }
+
+
+const HISTORICAL_KEY = "axiom-football-historical-dataset-v1";
+function readHistoricalDataset() {
+  try { const value = JSON.parse(localStorage.getItem(HISTORICAL_KEY) || "[]"); return Array.isArray(value) ? value : []; }
+  catch { return []; }
+}
+function saveHistoricalDataset(records) {
+  try { localStorage.setItem(HISTORICAL_KEY, JSON.stringify(records)); return true; }
+  catch { setHistoricalImportStatus("No se pudo guardar: almacenamiento local lleno o bloqueado.", "error"); return false; }
+}
+function setHistoricalImportStatus(message, tone = "") {
+  const el = $("#historical-import-status");
+  if (el) { el.textContent = message; el.dataset.tone = tone; }
+}
+$("#historical-import-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = $("#historical-json-file")?.files?.[0];
+  if (!file) return setHistoricalImportStatus("Selecciona un archivo JSON.", "error");
+  if (!$("#historical-source-confirm")?.checked) return setHistoricalImportStatus("Confirma que el archivo procede de una exportación real de API-Football.", "error");
+  try {
+    const payload = JSON.parse(await file.text());
+    const importedAt = new Date().toISOString();
+    const apiShape = Array.isArray(payload?.response);
+    const raw = Array.isArray(payload) ? payload : Array.isArray(payload?.records) ? payload.records : apiShape ? payload.response : null;
+    if (!raw) throw new Error("Formato no reconocido: se espera un array, { records: [...] } o respuesta API-Football { response: [...] }.");
+    const records = raw.map(item => {
+      if (apiShape || item?.fixture) return window.AXIOM_HISTORY.normalizeApiFixture(item, { fetchedAt: importedAt, dataSource: "REAL" });
+      return { ...item, fixtureId: item.fixtureId ?? item.matchId, dataSource: item.dataSource ?? item.source, fetchedAt: item.fetchedAt ?? item.ingestionTimestamp ?? importedAt };
+    }).filter(Boolean);
+    const result = window.AXIOM_HISTORY.validateHistoricalDataset(records);
+    if (!result.summary.realCount || result.summary.incompleteCount || result.summary.duplicateCount) {
+      throw new Error(`Validación rechazada: válidos ${result.summary.realCount}, incompletos ${result.summary.incompleteCount}, duplicados ${result.summary.duplicateCount}. Revisa IDs, liga, temporada, fecha, marcador y estado FT/AET/PEN.`);
+    }
+    const merged = new Map(readHistoricalDataset().map(r => [String(r.fixtureId ?? r.matchId), r]));
+    for (const record of result.real) merged.set(String(record.fixtureId), record);
+    const next = [...merged.values()];
+    if (!saveHistoricalDataset(next)) return;
+    $("#historical-import-form").reset();
+    renderSystemQualityPanel();
+    setHistoricalImportStatus(`Importados ${result.summary.realCount} registros válidos. Total almacenado en este navegador: ${next.length}. Verifica la procedencia del archivo.`, "ok");
+  } catch (error) { setHistoricalImportStatus(error?.message || "No se pudo leer el archivo.", "error"); }
+});
+$("#historical-clear-btn")?.addEventListener("click", () => {
+  if (!confirm("¿Eliminar todos los históricos guardados en este dispositivo?")) return;
+  localStorage.removeItem(HISTORICAL_KEY);
+  renderSystemQualityPanel();
+  setHistoricalImportStatus("Históricos locales eliminados.");
+});
 
 const fixturesListEl = $("#fixtures-list");
 if (fixturesListEl) {
@@ -686,7 +746,6 @@ if (fixturesListEl) {
   });
 }
 
-window.addEventListener("axiom:analytics-ready", () => {
-  renderSystemQualityPanel();
-});
+window.addEventListener("axiom:analytics-ready", renderSystemQualityPanel);
+window.addEventListener("axiom:history-ready", renderSystemQualityPanel);
 renderSystemQualityPanel();

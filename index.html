@@ -164,6 +164,17 @@
           <article class="panel"><div class="eyebrow">AUTOMATIZACIÓN CLOUD</div><h3><span class="warn-dot"></span> Pendiente</h3><p>Para operar cerrada la app se requiere backend, caché, scheduler, almacenamiento y notificaciones. La interfaz por sí sola no ejecuta procesos en segundo plano.</p></article>
         </div>
         <section id="model-quality-container" class="model-quality-container"></section>
+        <article class="panel integration-panel historical-import-panel">
+          <div class="eyebrow">DATOS HISTÓRICOS REALES</div><h3>Importar resultados finalizados</h3>
+          <p>JSON de API-Football (<code>response</code>) o registros AXIOM con fixtureId, leagueId, season, date, homeTeamId, awayTeamId, homeGoals, awayGoals, status y dataSource REAL. Solo ligas soportadas y estados FT/AET/PEN.</p>
+          <form id="historical-import-form">
+            <label class="historical-file-label">Archivo JSON<input id="historical-json-file" type="file" accept=".json,application/json" required></label>
+            <label class="historical-confirm-label"><input id="historical-source-confirm" type="checkbox" required> Confirmo que el archivo procede de datos reales de API-Football y conserva los IDs originales.</label>
+            <div class="form-actions"><button class="primary-btn" type="submit">Validar e importar históricos</button><button class="secondary-btn" id="historical-clear-btn" type="button">Borrar históricos locales</button></div>
+          </form>
+          <p id="historical-import-status" class="historical-import-status" aria-live="polite">Sin históricos importados. Se guardan solo en este navegador.</p>
+          <div class="security-note">La casilla es una declaración del usuario, no una verificación criptográfica. AXIOM valida esquema, IDs, resultados, estados y duplicados; no certifica la autenticidad del archivo. El modelo no queda validado automáticamente.</div>
+        </article>
         <article class="panel integration-panel">
           <div class="eyebrow">PLAN DE INTEGRACIÓN SEGURA</div><h3>Qué falta para activar el análisis autónomo</h3>
           <ol class="steps">
@@ -182,8 +193,13 @@
   <script type="module">
     import { analyzeMatch } from "./engine/match-analysis.js";
     import { renderMatchAnalysisCard, renderModelQualityPanel } from "./pwa-analytics.js";
+    import { getMatchHistoryInputs } from "./engine/historical-store.js";
+    import { normalizeApiFixture } from "./engine/historical-ingestion.js";
+    import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
     window.AXIOM_ANALYTICS = { analyzeMatch, renderMatchAnalysisCard, renderModelQualityPanel };
+    window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
+    window.dispatchEvent(new CustomEvent("axiom:history-ready"));
   </script>
   <script src="config.js"></script>
   <script src="app.js"></script>

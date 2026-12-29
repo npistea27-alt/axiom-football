@@ -77,3 +77,5 @@
 .axiom-badge-info { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 .axiom-probs, .axiom-markets { display: flex; flex-wrap: wrap; gap: .75rem; margin: .5rem 0; font-size: .9rem; }
 .axiom-quality-panel ul { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .5rem; font-size: .88rem; }
+
+.historical-import-panel{margin-top:14px}.historical-import-panel form{display:grid;gap:12px;margin-top:14px}.historical-file-label{display:grid;gap:8px;color:#a8b9ad;font-size:12px}.historical-file-label input{max-width:100%;padding:10px;background:#0b1812;border:1px solid var(--line);border-radius:9px;color:var(--text)}.historical-confirm-label{display:flex;gap:9px;align-items:flex-start;color:#a8b9ad;font-size:11px;line-height:1.5}.historical-confirm-label input{margin-top:2px;accent-color:var(--green)}.historical-import-status{font-size:11px;color:#9aada1;line-height:1.6}.historical-import-status[data-tone="ok"]{color:#94efc4}.historical-import-status[data-tone="error"]{color:#f5a3a3}
