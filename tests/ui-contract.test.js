@@ -128,3 +128,12 @@ test("la tarjeta de mercado muestra la muestra por equipo cuando no hay total", 
   assert.match(app, /Number\.isFinite\(Number\(sample\.home\)\)/, "debe contemplar sample.home/sample.away");
   assert.doesNotMatch(app, /Muestra: \$\{Number\(sample\.matches\) \|\| 0\}/, "no puede mostrar 0 partidos con datos disponibles");
 });
+
+test("el informe exige fecha y desambigua equipos con nombre repetido", () => {
+  assert.match(html, /id="report-date"[^>]*required/, "sin fecha no hay kickoff");
+  assert.match(app, /function resolveTeamCandidates/);
+  assert.match(app, /coincide con varios equipos/, "un nombre ambiguo no puede resolverse al azar");
+  assert.match(app, /probabilities\?\.\[/, "las cuotas no deben romper con mercados bloqueados");
+  assert.match(html, /window\.AXIOM_LEAGUES = \{ LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel \}/);
+  assert.match(app, /leagueName\(group\.leagueId\)/, "el historial debe mostrar el nombre de la competición");
+});

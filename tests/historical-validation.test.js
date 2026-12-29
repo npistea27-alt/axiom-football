@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 
 import {
   FINISHED_STATUSES,
+  LEAGUE_NAMES,
   SUPPORTED_LEAGUES,
+  leagueLabel,
   validateHistoricalDataset,
   validateHistoricalMatch
 } from "../engine/validate-historical-data.js";
@@ -117,4 +119,16 @@ test("la cobertura se agrega por liga y temporada", () => {
 test("un dataset vacío o inválido no rompe el validador", () => {
   assert.equal(validateHistoricalDataset(null).summary.totalInput, 0);
   assert.equal(validateHistoricalDataset(undefined).summary.realCount, 0);
+});
+
+test("las competiciones soportadas tienen nombre legible y estable", () => {
+  assert.equal(leagueLabel(39), "Premier League");
+  assert.equal(leagueLabel("140"), "LaLiga");
+  assert.equal(leagueLabel(999), "Liga 999", "un ID desconocido no inventa nombre");
+  assert.equal(leagueLabel(null), "Sin competición");
+  assert.equal(leagueLabel(0), "Sin competición");
+  for (const id of SUPPORTED_LEAGUES) {
+    assert.ok(LEAGUE_NAMES[id], `${id} debe tener nombre`);
+    assert.equal(leagueLabel(id), LEAGUE_NAMES[id]);
+  }
 });

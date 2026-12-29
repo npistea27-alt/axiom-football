@@ -92,7 +92,7 @@
             <label>Equipo local<input id="report-home" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 1"></label>
             <label>Equipo visitante<input id="report-away" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 5"></label>
             <label>Competición<select id="report-competition"><option value="">Todas las competiciones</option></select></label>
-            <label>Fecha del partido<input id="report-date" type="date"></label>
+            <label>Fecha del partido<input id="report-date" type="date" required></label>
             <label>Hora de inicio (zona)<input id="report-time" type="time" value="12:00"></label>
             <label>Zona horaria
               <select id="report-zone">
@@ -317,7 +317,7 @@
     import { renderMatchAnalysisCard, renderModelQualityPanel } from "./pwa-analytics.js";
     import { getMatchHistoryInputs } from "./engine/historical-store.js";
     import { normalizeApiFixture } from "./engine/historical-ingestion.js";
-    import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
+    import { LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel, validateHistoricalDataset } from "./engine/validate-historical-data.js";
     import { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance } from "./engine/manual-import.js";
     import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
     import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
@@ -337,6 +337,7 @@
     window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
     window.AXIOM_REPORT = { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS };
     window.AXIOM_TIME = { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc };
+    window.AXIOM_LEAGUES = { LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));

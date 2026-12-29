@@ -949,11 +949,11 @@ function renderHistoricalSummary() {
       <span><b>${real}</b> reales</span>
       <span><b>${unverified}</b> sin verificar</span>
     </div>
-    <ul class="historical-seasons">${groups.map((group) => `<li>Liga ${esc(String(group.leagueId))} · ${esc(String(group.season))}: ${group.count} partidos</li>`).join("")}</ul>`;
+    <ul class="historical-seasons">${groups.map((group) => `<li>${esc(leagueName(group.leagueId))} · ${esc(String(group.season))}: ${group.count} partidos</li>`).join("")}</ul>`;
 
   const manifests = window.AXIOM_IMPORT_STATE?.manifests || [];
   integrityEl.innerHTML = manifests.length
-    ? `<p class="historical-integrity-title">Integridad por liga y temporada</p><ul class="historical-seasons">${manifests.map((manifest) => `<li>Liga ${manifest.leagueId} · ${manifest.season}: ${manifest.fixtures} partidos · ${manifest.status} · <code>${esc(String(manifest.checksum).slice(0, 19))}…</code></li>`).join("")}</ul>`
+    ? `<p class="historical-integrity-title">Integridad por liga y temporada</p><ul class="historical-seasons">${manifests.map((manifest) => `<li>${esc(leagueName(manifest.leagueId))} · ${esc(String(manifest.season))}: ${manifest.fixtures} partidos · ${esc(String(manifest.status))} · <code>${esc(String(manifest.checksum).slice(0, 19))}…</code></li>`).join("")}</ul>`
     : '<p class="historical-empty">Integridad pendiente: confirma una importación para calcular manifiestos y checksums.</p>';
 }
 
@@ -979,7 +979,7 @@ function renderHistoricalPreview(preview) {
   container.hidden = false;
 
   const groups = preview.summary.byLeagueSeason
-    .map((group) => `<li>Liga ${esc(String(group.leagueId))} · ${esc(String(group.season))}: ${group.accepted}</li>`)
+    .map((group) => `<li>${esc(leagueName(group.leagueId))} · ${esc(String(group.season))}: ${group.accepted}</li>`)
     .join("");
   const duplicates = preview.duplicates
     .slice(0, 20)
@@ -1155,6 +1155,10 @@ let pendingStatsPreview = null;
 
 let matchReport = null;
 
+function leagueName(leagueId) {
+  return window.AXIOM_LEAGUES?.leagueLabel?.(leagueId) ?? `Liga ${leagueId}`;
+}
+
 function datasetTeamIndex(dataset) {
   const teams = new Map();
   for (const record of dataset) {
@@ -1180,7 +1184,7 @@ function refreshMatchReportOptions() {
       (a, b) => a - b
     );
     select.innerHTML = `<option value="">Todas las competiciones</option>${leagues
-      .map((id) => `<option value="${id}">Liga ${id}</option>`)
+      .map((id) => `<option value="${id}">${esc(window.AXIOM_LEAGUES?.leagueLabel?.(id) ?? `Liga ${id}`)}</option>`)
       .join("")}`;
     select.value = leagues.some((id) => String(id) === current) ? current : "";
   }
@@ -1250,7 +1254,7 @@ function renderMatchReport(report) {
   const notes = report.notes.length
     ? `<ul class="report-notes">${report.notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul>`
     : "";
-  const competition = report.leagueId ? `Liga ${report.leagueId}` : "Todas las competiciones";
+  const competition = report.leagueId ? window.AXIOM_LEAGUES?.leagueLabel?.(report.leagueId) ?? `Liga ${report.leagueId}` : "Todas las competiciones";
   const h2h = report.headToHead;
   const reference = report.reference ?? { utcLabel: report.referenceDate, zoneLabel: null };
   const referenceLabel = reference.zoneLabel ? `${reference.zoneLabel} · ${reference.utcLabel}` : reference.utcLabel;
@@ -1273,7 +1277,9 @@ function renderMatchReport(report) {
             )
             .join("")}</ul></details>`
         : "";
-      return `<details class="report-family" ${availableMarkets.length ? "open" : ""}>
+      const firstWithData = report.families.find((candidate) => candidate.available > 0);
+      const open = family === firstWithData;
+      return `<details class="report-family" ${open ? "open" : ""}>
         <summary><b>${esc(family.label)}</b> · ${family.available}/${family.total} mercados con datos${esc(settlement)}</summary>
         ${body}${missing}
       </details>`;
@@ -1326,10 +1332,17 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
     return;
   }
 
-  const homeTeamId = resolveTeamId($("#report-home")?.value, dataset);
-  const awayTeamId = resolveTeamId($("#report-away")?.value, dataset);
+  const homeResolution = resolveTeamCandidates($("#report-home")?.value, dataset);
+  const awayResolution = resolveTeamCandidates($("#report-away")?.value, dataset);
+  const homeTeamId = homeResolution.reason === "ambiguous" ? null : homeResolution.id;
+  const awayTeamId = awayResolution.reason === "ambiguous" ? null : awayResolution.id;
   if (homeTeamId === null || awayTeamId === null) {
-    if (status) status.textContent = "No se encontró alguno de los equipos en los históricos (usa un nombre de la lista).";
+    if (status) {
+      status.textContent =
+        homeTeamId === null
+          ? teamResolutionMessage("equipo local", homeResolution)
+          : teamResolutionMessage("equipo visitante", awayResolution);
+    }
     matchReport = null;
     renderMatchReport(null);
     return;
@@ -1346,7 +1359,7 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
   const timeZone = $("#report-zone")?.value || window.AXIOM_TIME?.DEFAULT_TIME_ZONE || "America/Bogota";
   const kickoff = dateValue
     ? window.AXIOM_TIME?.zonedDateTimeToUtc?.({ date: dateValue, time: timeValue, timeZone })
-    : new Date().toISOString();
+    : null;
 
   if (!kickoff) {
     if (status) status.textContent = "Revisa fecha, hora y zona horaria: no se pudo calcular el kickoff.";
@@ -1386,7 +1399,7 @@ $("#match-report-output")?.addEventListener("input", (event) => {
   const input = event.target.closest(".market-odds-input");
   if (!input || !matchReport) return;
   const market = reportMarketById(input.dataset.market);
-  const selection = market?.probabilities[Number(input.dataset.index)];
+  const selection = market?.probabilities?.[Number(input.dataset.index)];
   if (!selection) return;
 
   const odds = Number(input.value);
@@ -1402,17 +1415,44 @@ $("#match-report-output")?.addEventListener("input", (event) => {
 });
 
 function resolveTeamId(value, dataset) {
+  const resolution = resolveTeamCandidates(value, dataset);
+  return resolution.reason === "ambiguous" ? null : resolution.id;
+}
+
+/**
+ * Resuelve un equipo por ID o nombre. Un nombre repetido en dos IDs distintos
+ * es ambiguo: se devuelven los candidatos en vez de elegir uno al azar.
+ */
+function resolveTeamCandidates(value, dataset) {
   const text = String(value ?? "").trim();
-  if (!text) return null;
+  if (!text) return { id: null, candidates: [], reason: "empty" };
+
   const numeric = Number(text);
-  if (Number.isFinite(numeric) && numeric > 0) return numeric;
+  if (Number.isFinite(numeric) && numeric > 0) {
+    const known = dataset.some(
+      (record) => Number(record.homeTeamId) === numeric || Number(record.awayTeamId) === numeric
+    );
+    return { id: numeric, candidates: [{ id: numeric, name: `ID ${numeric}` }], reason: known ? "id" : "unknown-id" };
+  }
 
   const lowered = text.toLowerCase();
+  const found = new Map();
   for (const record of dataset) {
-    if (String(record.homeTeamName ?? "").toLowerCase() === lowered) return record.homeTeamId;
-    if (String(record.awayTeamName ?? "").toLowerCase() === lowered) return record.awayTeamId;
+    if (String(record.homeTeamName ?? "").toLowerCase() === lowered) found.set(Number(record.homeTeamId), record.homeTeamName);
+    if (String(record.awayTeamName ?? "").toLowerCase() === lowered) found.set(Number(record.awayTeamId), record.awayTeamName);
   }
-  return null;
+  const candidates = [...found].map(([id, name]) => ({ id, name }));
+  if (candidates.length === 0) return { id: null, candidates, reason: "not-found" };
+  return { id: candidates[0].id, candidates, reason: candidates.length > 1 ? "ambiguous" : "name" };
+}
+
+/** Mensaje para un equipo que no se puede resolver sin ambigüedad. */
+function teamResolutionMessage(label, resolution) {
+  if (resolution.reason === "ambiguous") {
+    const options = resolution.candidates.map((candidate) => `${candidate.name} (ID ${candidate.id})`).join(", ");
+    return `El ${label} coincide con varios equipos: ${options}. Escribe el ID numérico para desambiguar.`;
+  }
+  return `No se encontró el ${label} en los históricos (usa un nombre de la lista o su ID).`;
 }
 
 function marketEv(probability, odds, push = 0) {
