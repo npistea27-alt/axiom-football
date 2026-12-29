@@ -1,0 +1,491 @@
+/**
+ * AXIOM FOOTBALL — Importación manual de históricos.
+ *
+ * Acepta tres formatos, siempre desde un archivo local:
+ *   1. Exportación de API-Football con estructura `{ response: [...] }`.
+ *   2. Registros canónicos AXIOM (`[...]` o `{ records: [...] }`).
+ *   3. CSV con cabeceras configurables.
+ *
+ * El resultado es una vista previa: aceptados, rechazados, duplicados y estado
+ * de integridad. Nada se guarda hasta que el llamador aplique la importación.
+ *
+ * Ningún registro se presenta como histórico autenticado: la procedencia se
+ * marca siempre como declarada por el usuario (`UNVERIFIED`).
+ */
+
+import { normalizeApiFixture } from "./historical-ingestion.js";
+import { validateHistoricalMatch, validateHistoricalDataset } from "./validate-historical-data.js";
+import { buildManifest, computeDatasetChecksum, mergeSeasonRecords, recordFingerprint } from "./ingestion-manifest.js";
+import { detectTeamConflicts } from "./historical-store.js";
+
+export const IMPORT_FORMATS = Object.freeze({
+  AUTO: "AUTO",
+  API_FOOTBALL: "API_FOOTBALL",
+  CANONICAL: "CANONICAL",
+  CSV: "CSV"
+});
+
+export const VERIFICATION_LEVELS = Object.freeze({
+  UNVERIFIED: "UNVERIFIED",
+  CHECKSUM_MATCHED: "CHECKSUM_MATCHED"
+});
+
+export const REQUIRED_FIELDS = Object.freeze([
+  "fixtureId",
+  "leagueId",
+  "season",
+  "date",
+  "homeTeamId",
+  "awayTeamId",
+  "homeGoals",
+  "awayGoals",
+  "status"
+]);
+
+/** Alias de cabeceras CSV aceptados (sin acentos y en minúsculas). */
+export const CSV_FIELD_ALIASES = Object.freeze({
+  fixtureId: ["fixtureid", "matchid", "id", "partido", "fixture"],
+  leagueId: ["leagueid", "liga", "league", "competicion", "league_id"],
+  season: ["season", "temporada", "year", "anio", "temporada_ano"],
+  date: ["date", "fecha", "kickoff", "fecha_partido", "fecha_hora"],
+  homeTeamId: ["hometeamid", "localid", "local", "home_id", "idlocal"],
+  awayTeamId: ["awayteamid", "visitanteid", "visitante", "away_id", "idvisitante"],
+  homeGoals: ["homegoals", "goleslocal", "goles_local", "home_goals", "gl"],
+  awayGoals: ["awaygoals", "golesvisitante", "goles_visitante", "away_goals", "gv"],
+  status: ["status", "estado", "resultado_estado"],
+  homeTeamName: ["hometeamname", "nombrelocal", "local_nombre", "home_name"],
+  awayTeamName: ["awayteamname", "nombrevisitante", "visitante_nombre", "away_name"]
+});
+
+const DELIMITERS = [",", ";", "\t", "|"];
+
+export function normalizeHeader(name) {
+  return String(name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+function detectDelimiter(line) {
+  let best = ",";
+  let bestCount = 0;
+  for (const delimiter of DELIMITERS) {
+    const count = line.split(delimiter).length - 1;
+    if (count > bestCount) {
+      best = delimiter;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+/** Parser CSV mínimo con soporte de comillas dobles y comillas escapadas. */
+export function parseDelimited(text, delimiter) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      inQuotes = true;
+    } else if (char === delimiter) {
+      row.push(field);
+      field = "";
+    } else if (char === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (char !== "\r") {
+      field += char;
+    }
+  }
+
+  if (field !== "" || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows.filter((cells) => cells.some((cell) => String(cell).trim() !== ""));
+}
+
+function normalizeDate(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const text = String(value).trim();
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00.000Z` : text;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : text;
+}
+
+function normalizeNumber(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const number = Number(String(value).trim().replace(",", "."));
+  return Number.isFinite(number) ? number : value;
+}
+
+function normalizeSource(value) {
+  const text = String(value ?? "").trim().toUpperCase();
+  if (text === "SYNTHETIC" || text === "SYNTHETIC_TEST_FIXTURE" || text === "TEST") return "SYNTHETIC_TEST_FIXTURE";
+  return "REAL";
+}
+
+/** Convierte una fila (objeto) al esquema canónico AXIOM con procedencia. */
+export function toCanonicalRecord(item, { importedAt, fileName = null, format = "CANONICAL" } = {}) {
+  if (!item || typeof item !== "object") return null;
+  const source = normalizeSource(item.dataSource ?? item.source);
+  return {
+    fixtureId: normalizeNumber(item.fixtureId ?? item.matchId ?? item.id),
+    leagueId: normalizeNumber(item.leagueId ?? item.liga),
+    season: normalizeNumber(item.season ?? item.temporada),
+    date: normalizeDate(item.date ?? item.fecha),
+    status: String(item.status ?? item.estado ?? "").trim().toUpperCase(),
+    homeTeamId: normalizeNumber(item.homeTeamId),
+    homeTeamName: item.homeTeamName ?? "",
+    awayTeamId: normalizeNumber(item.awayTeamId),
+    awayTeamName: item.awayTeamName ?? "",
+    homeGoals: normalizeNumber(item.homeGoals),
+    awayGoals: normalizeNumber(item.awayGoals),
+    dataSource: source,
+    fetchedAt: item.fetchedAt ?? item.ingestionTimestamp ?? importedAt,
+    provenance: {
+      type: "MANUAL_IMPORT",
+      verification: source === "REAL" ? VERIFICATION_LEVELS.UNVERIFIED : "SYNTHETIC",
+      fileName,
+      format,
+      importedAt
+    }
+  };
+}
+
+export function detectFormat(content) {
+  if (content && typeof content === "object") {
+    return Array.isArray(content?.response) ? IMPORT_FORMATS.API_FOOTBALL : IMPORT_FORMATS.CANONICAL;
+  }
+  const text = String(content ?? "").trim();
+  if (text.startsWith("{") || text.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(text);
+      return Array.isArray(parsed?.response) ? IMPORT_FORMATS.API_FOOTBALL : IMPORT_FORMATS.CANONICAL;
+    } catch {
+      return IMPORT_FORMATS.CANONICAL;
+    }
+  }
+  return IMPORT_FORMATS.CSV;
+}
+
+function resolveColumns(headers, headerMap = null) {
+  const normalized = headers.map(normalizeHeader);
+  const columns = {};
+
+  if (headerMap && typeof headerMap === "object") {
+    for (const field of Object.keys(CSV_FIELD_ALIASES)) {
+      const wanted = headerMap[field];
+      if (wanted === undefined || wanted === null) continue;
+      const index = normalized.indexOf(normalizeHeader(wanted));
+      if (index >= 0) columns[field] = index;
+    }
+    return columns;
+  }
+
+  for (const [field, aliases] of Object.entries(CSV_FIELD_ALIASES)) {
+    const index = normalized.findIndex((header) => aliases.includes(header));
+    if (index >= 0) columns[field] = index;
+  }
+  return columns;
+}
+
+export function csvToRecords(text, { delimiter = null, headerMap = null } = {}) {
+  const clean = String(text ?? "").replace(/^\uFEFF/, "");
+  const lines = clean.split("\n");
+  const firstLine = lines.find((line) => line.trim() !== "") || "";
+  const separator = delimiter || detectDelimiter(firstLine);
+  const rows = parseDelimited(clean, separator);
+
+  if (rows.length === 0) {
+    return { records: [], columns: {}, delimiter: separator, errors: ["El CSV está vacío."] };
+  }
+
+  const headers = rows[0].map((cell) => String(cell).trim());
+  const columns = resolveColumns(headers, headerMap);
+  const missing = REQUIRED_FIELDS.filter((field) => columns[field] === undefined);
+  if (missing.length > 0) {
+    return {
+      records: [],
+      columns,
+      delimiter: separator,
+      errors: [`Faltan columnas obligatorias: ${missing.join(", ")}.`]
+    };
+  }
+
+  const errors = [];
+  const records = [];
+  for (let index = 1; index < rows.length; index += 1) {
+    const cells = rows[index];
+    if (cells.length !== headers.length) {
+      errors.push(`Fila ${index + 1}: ${cells.length} columnas, se esperaban ${headers.length}.`);
+      continue;
+    }
+    const item = {};
+    for (const [field, columnIndex] of Object.entries(columns)) {
+      item[field] = cells[columnIndex];
+    }
+    records.push(item);
+  }
+
+  return { records, columns, delimiter: separator, errors };
+}
+
+function parseJsonContent(content) {
+  if (content && typeof content === "object") return content;
+  try {
+    return JSON.parse(String(content));
+  } catch (error) {
+    throw new Error(`JSON inválido: ${error?.message || "no se pudo leer el archivo"}.`);
+  }
+}
+
+function extractRawRecords(payload, format) {
+  if (format === IMPORT_FORMATS.API_FOOTBALL) {
+    if (!Array.isArray(payload?.response)) {
+      throw new Error("El JSON no contiene una lista `response` de API-Football.");
+    }
+    return payload.response;
+  }
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.records)) return payload.records;
+  throw new Error("Formato no reconocido: se espera un array, { records: [...] } o { response: [...] }.");
+}
+
+/**
+ * Construye la vista previa de importación. No escribe nada.
+ * `ok` indica si la importación puede confirmarse.
+ */
+export async function buildImportPreview({
+  content,
+  format = IMPORT_FORMATS.AUTO,
+  fileName = null,
+  importedAt = new Date().toISOString(),
+  existingRecords = [],
+  csv = {}
+} = {}) {
+  const resolvedFormat = format === IMPORT_FORMATS.AUTO ? detectFormat(content) : format;
+  const context = { importedAt, fileName, format: resolvedFormat };
+  const existing = Array.isArray(existingRecords) ? existingRecords : [];
+
+  let raw = [];
+  const parseErrors = [];
+
+  if (resolvedFormat === IMPORT_FORMATS.CSV) {
+    const parsed = csvToRecords(content, csv);
+    raw = parsed.records;
+    parseErrors.push(...parsed.errors);
+  } else {
+    const payload = parseJsonContent(content);
+    const isApi = resolvedFormat === IMPORT_FORMATS.API_FOOTBALL;
+    const items = extractRawRecords(payload, isApi ? IMPORT_FORMATS.API_FOOTBALL : IMPORT_FORMATS.CANONICAL);
+    raw = items.map((item) =>
+      isApi
+        ? normalizeApiFixture(item, { fetchedAt: importedAt, dataSource: "REAL" })
+        : item
+    );
+  }
+
+  const existingById = new Map();
+  for (const record of existing) {
+    existingById.set(String(record.fixtureId ?? record.matchId), record);
+  }
+
+  const accepted = [];
+  const rejected = [];
+  const duplicates = [];
+  const seenInFile = new Map();
+  let conflictingDuplicates = false;
+
+  raw.forEach((item, index) => {
+    const row = index + 1;
+    if (!item) {
+      rejected.push({ row, record: null, errors: ["Registro vacío."] });
+      return;
+    }
+    const record = toCanonicalRecord(item, context);
+    const check = validateHistoricalMatch(record);
+    if (!check.valid) {
+      rejected.push({ row, record, errors: check.errors });
+      return;
+    }
+
+    const id = String(record.fixtureId);
+    if (seenInFile.has(id)) {
+      const previousInFile = seenInFile.get(id);
+      if (recordFingerprint(previousInFile) === recordFingerprint(record)) {
+        duplicates.push({ row, fixtureId: record.fixtureId, kind: "DUPLICADO_EN_ARCHIVO" });
+      } else {
+        conflictingDuplicates = true;
+        rejected.push({ row, record, errors: ["duplicado en el archivo con contenido distinto"] });
+      }
+      return;
+    }
+    seenInFile.set(id, record);
+
+    const previous = existingById.get(id);
+    if (previous) {
+      const identical = recordFingerprint(previous) === recordFingerprint(record);
+      duplicates.push({ row, fixtureId: record.fixtureId, kind: identical ? "YA_IMPORTADO" : "ACTUALIZA" });
+      if (identical) return;
+    }
+
+    accepted.push(record);
+  });
+
+  const datasetCheck = validateHistoricalDataset(accepted);
+  const acceptedIds = new Set(accepted.map((record) => String(record.fixtureId)));
+  const calendarConflicts = detectTeamConflicts([...existing, ...accepted]).filter((conflict) =>
+    conflict.matchIds.some((id) => acceptedIds.has(String(id)))
+  );
+
+  const blockers = [];
+  if (parseErrors.length > 0) blockers.push(...parseErrors);
+  if (conflictingDuplicates) blockers.push("Hay fixtureId repetidos con contenido distinto en el archivo.");
+  if (accepted.length === 0 && (rejected.length > 0 || raw.length === 0)) {
+    blockers.push("No hay registros aceptados para importar.");
+  }
+  if (datasetCheck.integrity.duplicateMatches.length > 0) {
+    blockers.push("Hay partidos duplicados por equipos y día dentro del archivo.");
+  }
+  if (datasetCheck.integrity.teamConflicts.length > 0) {
+    blockers.push("Hay equipos con dos partidos el mismo día o nombres inconsistentes.");
+  }
+  if (calendarConflicts.length > 0) {
+    blockers.push("El archivo entra en conflicto de calendario con los históricos ya guardados.");
+  }
+  if (datasetCheck.integrity.mixedSources) {
+    blockers.push("El archivo mezcla datos reales y sintéticos; sepáralos antes de importar.");
+  }
+
+  const byLeagueSeason = new Map();
+  for (const record of accepted) {
+    const key = `${record.leagueId}:${record.season}`;
+    const entry = byLeagueSeason.get(key) || { leagueId: Number(record.leagueId), season: Number(record.season), accepted: 0 };
+    entry.accepted += 1;
+    byLeagueSeason.set(key, entry);
+  }
+
+  const sources = { real: 0, synthetic: 0 };
+  for (const record of accepted) {
+    if (record.dataSource === "REAL") sources.real += 1;
+    else sources.synthetic += 1;
+  }
+
+  return {
+    format: resolvedFormat,
+    fileName,
+    importedAt,
+    totalInput: raw.length,
+    accepted,
+    rejected,
+    duplicates,
+    summary: {
+      accepted: accepted.length,
+      rejected: rejected.length,
+      duplicates: duplicates.length,
+      updates: duplicates.filter((entry) => entry.kind === "ACTUALIZA").length,
+      byLeagueSeason: [...byLeagueSeason.values()].sort(
+        (a, b) => a.leagueId - b.leagueId || a.season - b.season
+      ),
+      leagues: [...new Set(accepted.map((record) => Number(record.leagueId)))].sort((a, b) => a - b),
+      seasons: [...new Set(accepted.map((record) => Number(record.season)))].sort((a, b) => a - b),
+      sources,
+      provenance: summarizeProvenance(accepted)
+    },
+    integrity: {
+      ok: datasetCheck.integrity.ok && calendarConflicts.length === 0 && !datasetCheck.integrity.mixedSources,
+      incomplete: datasetCheck.summary.incompleteCount,
+      duplicateMatches: datasetCheck.integrity.duplicateMatches,
+      teamConflicts: datasetCheck.integrity.teamConflicts,
+      calendarConflicts,
+      mixedSources: datasetCheck.integrity.mixedSources
+    },
+    checksum: accepted.length > 0 ? await computeDatasetChecksum(accepted) : null,
+    noop: raw.length > 0 && accepted.length === 0 && rejected.length === 0,
+    blockers,
+    ok: blockers.length === 0
+  };
+}
+
+/** Aplica la vista previa de forma idempotente: por fixtureId, no por posición. */
+export function applyImport(preview, existingRecords = []) {
+  if (!preview || preview.ok !== true) {
+    const reason = preview?.blockers?.length ? preview.blockers.join(" ") : "La vista previa no está lista.";
+    throw new Error(`Importación bloqueada: ${reason}`);
+  }
+  return mergeSeasonRecords(existingRecords, preview.accepted);
+}
+
+export function summarizeProvenance(records) {
+  const list = Array.isArray(records) ? records : [];
+  let real = 0;
+  let synthetic = 0;
+  let unverified = 0;
+  let checksumMatched = 0;
+  const files = new Set();
+
+  for (const record of list) {
+    if (record?.dataSource === "REAL") real += 1;
+    else synthetic += 1;
+    const verification = record?.provenance?.verification;
+    if (verification === VERIFICATION_LEVELS.CHECKSUM_MATCHED) checksumMatched += 1;
+    else if (verification === VERIFICATION_LEVELS.UNVERIFIED) unverified += 1;
+    if (record?.provenance?.fileName) files.add(record.provenance.fileName);
+  }
+
+  return { total: list.length, real, synthetic, unverified, checksumMatched, files: [...files].sort() };
+}
+
+/** Manifiestos por liga y temporada para los registros indicados. */
+export async function buildImportManifests(records, { now = new Date().toISOString() } = {}) {
+  const groups = new Map();
+  for (const record of Array.isArray(records) ? records : []) {
+    const key = `${record.leagueId}:${record.season}`;
+    const list = groups.get(key) || [];
+    list.push(record);
+    groups.set(key, list);
+  }
+
+  const manifests = [];
+  for (const [key, list] of groups) {
+    const [leagueId, season] = key.split(":").map(Number);
+    const check = validateHistoricalDataset(list);
+    manifests.push(
+      await buildManifest({
+        leagueId,
+        season,
+        records: list,
+        integrity: {
+          ok: check.integrity.ok,
+          incompleteCount: check.summary.incompleteCount,
+          duplicateCount: check.summary.duplicateCount,
+          duplicateMatches: check.integrity.duplicateMatches,
+          teamConflicts: check.integrity.teamConflicts
+        },
+        now
+      })
+    );
+  }
+  return manifests.sort((a, b) => a.leagueId - b.leagueId || a.season - b.season);
+}
