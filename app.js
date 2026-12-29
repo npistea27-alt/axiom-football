@@ -973,6 +973,19 @@ async function refreshHistoricalViews() {
   refreshMatchReportOptions();
 }
 
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+
+function importSizeError(file) {
+  if (!file || file.size <= MAX_IMPORT_BYTES) return null;
+  return `El archivo pesa ${(file.size / 1024 / 1024).toFixed(1)} MB; el límite local es 25 MB. Divide la temporada en varios archivos.`;
+}
+
+/** Lista corta de identificadores para no inundar la vista previa. */
+function idList(ids, limit = 10) {
+  const list = ids.slice(0, limit).map((id) => `<code>${esc(String(id))}</code>`).join(", ");
+  return ids.length > limit ? `${list} y ${ids.length - limit} más` : list;
+}
+
 function renderHistoricalPreview(preview) {
   const container = $("#historical-preview");
   if (!container) return;
@@ -998,6 +1011,7 @@ function renderHistoricalPreview(preview) {
       <span><b>${preview.summary.updates}</b> actualizaciones</span>
     </div>
     <p>Formato detectado: <b>${esc(preview.format)}</b> · Checksum: <code>${preview.checksum ? `${esc(preview.checksum.slice(0, 19))}…` : "N/D"}</code></p>
+    <p>Procedencia declarada: <b>${preview.summary.sources.real}</b> reales · <b>${preview.summary.sources.synthetic}</b> sintéticos.</p>
     ${groups ? `<p>Ligas y temporadas:</p><ul class="historical-seasons">${groups}</ul>` : ""}
     ${duplicates ? `<p>Duplicados:</p><ul class="historical-seasons">${duplicates}</ul>` : ""}
     ${rows ? `<table class="historical-table"><thead><tr><th>Fila</th><th>Fixture</th><th>Motivo</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
@@ -1011,6 +1025,8 @@ $("#historical-import-form")?.addEventListener("submit", async (event) => {
   const file = $("#historical-json-file")?.files?.[0];
   if (!file) return setHistoricalImportStatus("Selecciona un archivo JSON o CSV.", "error");
   if (!$("#historical-source-confirm")?.checked) return setHistoricalImportStatus("Declara que el archivo procede de datos reales.", "error");
+  const sizeError = importSizeError(file);
+  if (sizeError) return setHistoricalImportStatus(sizeError, "error");
   const importApi = window.AXIOM_IMPORT;
   if (!importApi?.buildImportPreview) return setHistoricalImportStatus("El módulo de importación no está disponible.", "error");
 
@@ -1050,6 +1066,8 @@ $("#historical-confirm-btn")?.addEventListener("click", async () => {
     if (datasetStore) await datasetStore.replaceAll(merged.records);
     else historicalCache = merged.records;
     const accepted = pendingPreview.summary.accepted;
+    const noop = pendingPreview.noop === true;
+    const duplicateCount = pendingPreview.summary.duplicates;
     pendingPreview = null;
     const previewEl = $("#historical-preview");
     if (previewEl) { previewEl.hidden = true; previewEl.innerHTML = ""; }
@@ -1059,7 +1077,12 @@ $("#historical-confirm-btn")?.addEventListener("click", async () => {
     if (cancelBtn) cancelBtn.disabled = true;
     $("#historical-import-form")?.reset();
     await refreshHistoricalViews();
-    setHistoricalImportStatus(`Importación completada: ${accepted} aceptados (${merged.added} nuevos, ${merged.updated} actualizados). Total: ${merged.records.length}. Procedencia declarada por el usuario, no verificada.`, "ok");
+    setHistoricalImportStatus(
+      noop
+        ? `Nada que importar: los ${duplicateCount} registros ya estaban guardados. Total: ${merged.records.length}.`
+        : `Importación completada: ${accepted} aceptados (${merged.added} nuevos, ${merged.updated} actualizados). Total: ${merged.records.length}. Procedencia declarada por el usuario, no verificada.`,
+      noop ? "warning" : "ok"
+    );
   } catch (error) {
     setHistoricalImportStatus(error?.message || "No se pudo guardar la importación.", "error");
   }
@@ -1242,6 +1265,41 @@ function traceabilityBlock(report) {
     </div>`;
 }
 
+let lastMatchReport = null;
+
+function setMatchReportStatus(message, tone = "") {
+  const status = $("#match-report-status");
+  if (!status) return;
+  status.textContent = message;
+  status.className = `historical-import-status${tone ? ` is-${tone}` : ""}`;
+}
+
+async function copyMatchReport() {
+  const exportApi = window.AXIOM_REPORT_EXPORT;
+  if (!lastMatchReport || !exportApi?.reportToMarkdown) {
+    setMatchReportStatus("Genera un informe antes de copiarlo.", "warning");
+    return;
+  }
+  const markdown = exportApi.reportToMarkdown(lastMatchReport.report, {
+    competition: lastMatchReport.competition
+  });
+  try {
+    await navigator.clipboard.writeText(markdown);
+    setMatchReportStatus("Informe copiado al portapapeles con su procedencia y manifiesto.", "ok");
+  } catch {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `axiom-informe-${day}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setMatchReportStatus("Portapapeles no disponible: el informe se descargó en Markdown.", "warning");
+  }
+}
+
 function renderMatchReport(report) {
   const output = $("#match-report-output");
   if (!output) return;
@@ -1286,13 +1344,17 @@ function renderMatchReport(report) {
     })
     .join("");
 
+  lastMatchReport = { report, competition };
   output.innerHTML = `
     <div class="report-head">
       <div>
         <h4>${esc(report.teams.home.name)} vs ${esc(report.teams.away.name)}</h4>
         <p class="subtle tiny">${esc(competition)} · kickoff ${esc(referenceLabel)}</p>
       </div>
-      <span class="tag ${provenanceTone}">${esc(report.provenance.label)}</span>
+      <div class="report-head-actions">
+        <span class="tag ${provenanceTone}">${esc(report.provenance.label)}</span>
+        <button class="secondary-btn small" type="button" data-report-action="copy">Copiar informe</button>
+      </div>
     </div>
     ${blockedBanner(report)}
     ${notes}
@@ -1314,6 +1376,11 @@ function reportMarketById(id) {
   }
   return null;
 }
+
+$("#match-report-output")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-report-action='copy']");
+  if (button) copyMatchReport();
+});
 
 $("#match-report-form")?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1641,6 +1708,8 @@ $("#historical-stats-preview-btn")?.addEventListener("click", async () => {
   const file = $("#historical-stats-file")?.files?.[0];
   const status = (message, tone = "") => setHistoricalImportStatus(message, tone);
   if (!file) return status("Selecciona un archivo de estadísticas.", "error");
+  const sizeError = importSizeError(file);
+  if (sizeError) return status(sizeError, "error");
   const importApi = window.AXIOM_IMPORT;
   if (!importApi?.buildStatsPreview) return status("El módulo de estadísticas no está disponible.", "error");
 
@@ -1660,7 +1729,10 @@ $("#historical-stats-preview-btn")?.addEventListener("click", async () => {
           <span><b>${pendingStatsPreview.conflicts.length}</b> conflictos</span>
           <span><b>${pendingStatsPreview.duplicates.length}</b> duplicados</span>
         </div>
-        <p>${esc(pendingStatsPreview.blockers.join(" ") || "Listo para confirmar.")}</p>`;
+        <p>${esc(pendingStatsPreview.blockers.join(" ") || "Listo para confirmar.")}</p>
+        ${pendingStatsPreview.unmatched.length ? `<p class="subtle tiny">Sin partido importado: ${idList(pendingStatsPreview.unmatched)}. Importa antes los históricos de esos fixtureId.</p>` : ""}
+        ${pendingStatsPreview.conflicts.length ? `<p class="subtle tiny">Ya tienen estadísticas distintas (no se sobrescriben): ${idList(pendingStatsPreview.conflicts)}.</p>` : ""}
+        ${pendingStatsPreview.duplicates.length ? `<p class="subtle tiny">Ya tienen las mismas estadísticas: ${idList(pendingStatsPreview.duplicates)}.</p>` : ""}`;
     }
     const confirm = $("#historical-stats-confirm-btn");
     if (confirm) confirm.disabled = !pendingStatsPreview.ok;

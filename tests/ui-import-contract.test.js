@@ -178,3 +178,13 @@ test("el motor de informes delega la evaluación en el catálogo de mercados", (
   assert.doesNotMatch(matchReport, /time <= referenceMs/, "un partido en la referencia no es histórico");
   assert.match(matchReport, /mixedPolicy/, "el informe debe poder bloquear conjuntos mixtos");
 });
+
+test("el informe ofrece copia con trazabilidad y el shell precarga el exportador", () => {
+  assert.match(app, /data-report-action="copy"/, "el botón de copiar debe existir en el informe");
+  assert.match(app, /AXIOM_REPORT_EXPORT/);
+  assert.match(app, /reportToMarkdown\(lastMatchReport\.report/);
+  assert.match(app, /navigator\.clipboard\.writeText/);
+  assert.match(app, /axiom-informe-\$\{day\}\.md/, "si no hay portapapeles debe descargar el informe");
+  assert.match(sw, /report-export\.js/, "el service worker debe precargar el exportador");
+  assert.match(html, /reportToMarkdown/, "index.html debe exponer el exportador");
+});

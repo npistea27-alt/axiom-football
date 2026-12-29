@@ -149,6 +149,8 @@
 /* Informe de partido */
 .match-report-panel{margin-bottom:18px}
 .report-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:10px 0 8px}
+.report-head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.secondary-btn.small{padding:6px 10px;font-size:12px}
 .report-head h4{margin:0;font-size:16px}
 .report-notes{margin:8px 0;padding-left:18px;font-size:12px;color:#d9c07a}
 .report-blocked{border:1px solid rgba(232,120,120,.45);border-radius:12px;padding:10px 12px;margin:10px 0;background:rgba(46,14,14,.6)}

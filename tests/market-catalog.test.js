@@ -220,3 +220,30 @@ test("un jugador sin tiros queda insuficiente y no rompe la familia", () => {
   assert.match(blocked.reason, /no registra este dato/);
   assert.ok(players.summary.available > 0);
 });
+
+test("una muestra con medias cero no rompe el informe", () => {
+  const dataset = buildStatsDataset({ matches: 40 }).map((record) => ({
+    ...record,
+    stats: {
+      home: { ...record.stats.home, corners: 0, redCards: 0, yellowCards: 0, fouls: 0, offsides: 0 },
+      away: { ...record.stats.away, corners: 0, redCards: 0, yellowCards: 0, fouls: 0, offsides: 0 }
+    }
+  }));
+
+  const evaluation = evaluateMarkets({
+    homeTeamId: 1,
+    awayTeamId: 5,
+    leagueId: 39,
+    referenceDate: referenceAfter(dataset),
+    dataset
+  });
+
+  const cards = family(evaluation, "CARDS");
+  const corners = family(evaluation, "CORNERS");
+  assert.equal(cards.summary.available, 0);
+  assert.equal(corners.summary.available, 0);
+  for (const market of [...cards.markets, ...corners.markets]) {
+    assert.equal(market.available, false, `${market.id} no debe publicarse sin muestra`);
+    assert.ok(market.reason, `${market.id} debe explicar por qué no se publica`);
+  }
+});

@@ -137,3 +137,19 @@ test("el informe exige fecha y desambigua equipos con nombre repetido", () => {
   assert.match(html, /window\.AXIOM_LEAGUES = \{ LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel \}/);
   assert.match(app, /leagueName\(group\.leagueId\)/, "el historial debe mostrar el nombre de la competición");
 });
+
+test("la importación avisa del tamaño, del noop y de las estadísticas no aplicables", () => {
+  assert.match(app, /const MAX_IMPORT_BYTES = 25 \* 1024 \* 1024/);
+  assert.match(app, /importSizeError\(file\)/);
+  assert.match(app, /Nada que importar/, "reimportar el mismo archivo no debe parecer una importación nueva");
+  assert.match(app, /Procedencia declarada: <b>\$\{preview\.summary\.sources\.real\}/);
+  assert.match(app, /Sin partido importado:/, "el usuario debe saber qué fixtureId no enganchan");
+  assert.match(app, /no se sobrescriben/, "las estadísticas en conflicto no se pisan en silencio");
+});
+
+test("el Historial no llama predicciones a los registros de seguimiento", () => {
+  const html = read("index.html");
+  assert.doesNotMatch(html, /PREDICCIONES REGISTRADAS/);
+  assert.match(html, /REGISTROS DE SEGUIMIENTO/);
+  assert.match(html, /id="h-count"/);
+});
