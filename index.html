@@ -215,11 +215,13 @@
   </div>
   <script type="module">
     import { analyzeMatch } from "./engine/match-analysis.js";
+    import { runManualAnalysis } from "./engine/manual-model.js";
     import { renderMatchAnalysisCard, renderModelQualityPanel } from "./pwa-analytics.js";
     import { getMatchHistoryInputs } from "./engine/historical-store.js";
     import { normalizeApiFixture } from "./engine/historical-ingestion.js";
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
-    window.AXIOM_ANALYTICS = { analyzeMatch, renderMatchAnalysisCard, renderModelQualityPanel };
+    import { MIN_SAMPLE_MATCHES } from "./engine/dixon-coles.js";
+    window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));
