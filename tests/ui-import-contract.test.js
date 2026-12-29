@@ -256,3 +256,17 @@ test("un partido ya jugado no reutiliza su propia fecha como kickoff", () => {
   assert.match(app, /if \(isFuture\) setValue\("#report-time", parts\.time\);/, "un histórico no cambia la hora elegida");
   assert.match(app, /no el del partido antiguo/, "la interfaz lo explica al usuario");
 });
+
+test("la caché en memoria se sincroniza tras importar, borrar y enriquecer", () => {
+  const source = readFileSync("app.js", "utf8");
+
+  // Sin esta sincronización el informe, el panel de calidad y las tarjetas de
+  // Partidos seguían leyendo el dataset anterior hasta recargar la página.
+  const afterReplaceAll = /await datasetStore\.replaceAll\(merged\.records\);\s*(?:\/\/[^\n]*\n\s*)*historicalCache = merged\.records;/;
+  const afterClear = /await datasetStore\.clear\(\);\s*historicalCache = \[\];/;
+  const afterStats = /await datasetStore\.replaceAll\(updated\);\s*historicalCache = updated;/;
+
+  assert.match(source, afterReplaceAll, "la importación debe refrescar la caché en memoria");
+  assert.match(source, afterClear, "borrar históricos debe vaciar también la caché");
+  assert.match(source, afterStats, "enriquecer estadísticas debe refrescar la caché");
+});

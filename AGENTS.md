@@ -42,6 +42,28 @@
 - Regresión en `tests/report-request.test.js` y en las pruebas de contrato de
   `tests/ui-import-contract.test.js` («Analizar partido»).
 
+## Históricos por equipo (dos equipos con estadísticas)
+
+- `engine/team-history-ingestion.js` descarga los últimos partidos de un equipo
+  con `fixtures?team=&league=&season=` (1 solicitud) y
+  `fixtures/statistics?fixture=` (1 por partido). Devuelve corners, tarjetas,
+  tiros, tiros a puerta, faltas y fueras de juego normalizados con
+  `normalizeMatchStats`.
+- `scripts/ingest-teams.mjs` es el único camino previsto para traer esos datos:
+  `--teams 50,52 --league 39 --season 2025 --per-team 10 --max-requests 25`.
+  `--max-requests` es un techo duro; un partido ya guardado no se vuelve a
+  pedir; `--dry-run` calcula el plan sin clave ni red.
+- La clave sale solo de `API_FOOTBALL_KEY` y nunca se imprime. Los datos van a
+  `AXIOM_DATA_DIR` (fuera del repositorio) y a
+  `exports/axiom-<liga>-<temporada>-teams.json`, que es el archivo que consume
+  el importador manual de la PWA.
+- `localFixtureCandidates` solo acepta registros `REAL`: con históricos de
+  prueba no hay tarjeta y la lista explica que los sintéticos no sirven para el
+  informe (no se calculan mercados con ellos).
+- `datasetStore.replaceAll()` / `clear()` no actualizan por sí solos la caché en
+  memoria: hay que asignar `historicalCache` en el mismo bloque o el informe,
+  el panel y las tarjetas siguen leyendo el dataset anterior hasta recargar.
+
 ## Procedencia, ventana temporal y trazabilidad
 
 - Procedencia estricta: `PROVENANCE_MODES` (`REAL`, `TEST`) y `MIXED_POLICY`

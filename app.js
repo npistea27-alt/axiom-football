@@ -466,6 +466,14 @@ function renderFixturesList(fixtures) {
     return;
   }
 
+  // Solo hay registros de prueba: se explica en vez de dejar la lista vacía.
+  const dataset = readHistoricalDataset();
+  if (dataset.length > 0) {
+    container.className = "empty-state large";
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Históricos de prueba: no sirven para el informe</h3><p>Hay ${dataset.length} partido${dataset.length === 1 ? "" : "s"} guardado${dataset.length === 1 ? "" : "s"}, pero ${dataset.length === 1 ? "está marcado" : "están marcados"} como datos de prueba (sintéticos). El informe solo se calcula con históricos reales: importa un archivo de API-Football y vuelve a intentarlo.</p>`;
+    return;
+  }
+
   container.className = "empty-state large";
   if (!API_BASE) {
     container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia. También puedes importar históricos en Historial y analizar desde ahí.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
@@ -1154,7 +1162,9 @@ $("#historical-confirm-btn")?.addEventListener("click", async () => {
     const merged = importApi.applyImport(pendingPreview, readHistoricalDataset());
     await initHistoricalStore();
     if (datasetStore) await datasetStore.replaceAll(merged.records);
-    else historicalCache = merged.records;
+    // La caché en memoria también se actualiza: sin esto el informe, el panel y
+    // las tarjetas seguían leyendo el dataset anterior hasta recargar la página.
+    historicalCache = merged.records;
     const accepted = pendingPreview.summary.accepted;
     const noop = pendingPreview.noop === true;
     const duplicateCount = pendingPreview.summary.duplicates;
@@ -1166,6 +1176,8 @@ $("#historical-confirm-btn")?.addEventListener("click", async () => {
     if (confirmBtn) confirmBtn.disabled = true;
     if (cancelBtn) cancelBtn.disabled = true;
     $("#historical-import-form")?.reset();
+    renderMatchReport(null);
+    setMatchReportStatus("Históricos actualizados: vuelve a analizar el partido.");
     await refreshHistoricalViews();
     setHistoricalImportStatus(
       noop
@@ -1194,8 +1206,10 @@ $("#historical-clear-btn")?.addEventListener("click", async () => {
   try {
     await initHistoricalStore();
     if (datasetStore) await datasetStore.clear();
-    else historicalCache = [];
+    historicalCache = [];
     window.AXIOM_IMPORT_STATE = { manifests: [] };
+    renderMatchReport(null);
+    setMatchReportStatus("Históricos borrados: el informe anterior ya no se puede reproducir.");
     await refreshHistoricalViews();
     setHistoricalImportStatus("Históricos locales eliminados.");
   } catch (error) {
@@ -1910,7 +1924,7 @@ $("#historical-stats-confirm-btn")?.addEventListener("click", async () => {
     const updated = importApi.applyStatsImport(pendingStatsPreview, readHistoricalDataset());
     await initHistoricalStore();
     if (datasetStore) await datasetStore.replaceAll(updated);
-    else historicalCache = updated;
+    historicalCache = updated;
     const applied = pendingStatsPreview.applicable.length;
     pendingStatsPreview = null;
     const container = $("#historical-stats-preview");
