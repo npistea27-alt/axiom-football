@@ -77,3 +77,19 @@ test("la muestra declara las ligas que la alimentan", async () => {
   assert.match(markdown, /Ligas de la muestra/);
   assert.match(markdown, /\| [^|]+ \| \d+ \| \d+-\d+-\d+ \| [\d.]+ \/ [\d.]+ \| 39 \|/);
 });
+
+test("avisa cuando la forma mezcla competiciones", async () => {
+  const { records, referenceDate } = buildLeagueDataset({ rounds: 6, dataSource: "REAL" });
+  const mixed = records.map((record, index) => ({ ...record, leagueId: index % 2 === 0 ? 39 : 140 }));
+  const report = buildMatchReport({ dataset: mixed, homeTeamId: 1, awayTeamId: 2, kickoff: referenceDate });
+
+  const covered = new Set([...report.teams.home.competitions, ...report.teams.away.competitions]);
+  assert.deepEqual([...covered].sort((a, b) => a - b), [39, 140]);
+
+  const mixedTeam = [report.teams.home, report.teams.away].find((team) => team.competitions.length > 1);
+  assert.ok(mixedTeam, "algún equipo declara dos competiciones");
+
+  const markdown = reportToMarkdown(report, { generatedAt: "2026-12-29T10:00:00.000Z" });
+  assert.match(markdown, /Ligas de la muestra/);
+  assert.match(markdown, /\| 39, 140 \|/);
+});

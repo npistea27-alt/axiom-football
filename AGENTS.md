@@ -80,3 +80,28 @@
   está disponible, descarga `axiom-informe-<fecha>.md`.
 - Añadir un módulo nuevo obliga a incluirlo en `CORE` de `sw.js` y a subir
   `CACHE`; `tests/ui-import-contract.test.js` lo verifica.
+
+## Registro de informes (seguimiento local)
+
+- `engine/report-log.js` guarda una foto del informe en
+  `axiom-football-report-log-v1`: equipos, kickoff, procedencia, manifiesto y
+  cada mercado publicado con su probabilidad y cuota justa. Tope de 100 fotos y
+  una sola por partido (se reemplaza la anterior).
+- El Historial muestra «INFORMES GUARDADOS» y la lista con borrado individual.
+  Sin resultados verificados no se calcula ROI ni calibración: las métricas
+  siguen en «—».
+- `renderReportLog` se ejecuta al cargar y otra vez cuando termina la carga de
+  módulos (`axiom:history-ready`), porque `app.js` es script clásico y corre
+  antes que los `import`.
+
+## Cobertura por mercado
+
+- Cada mercado informa la cobertura del dato que realmente lo alimenta. En
+  `shotsFamily` la muestra y la confianza se calculan por campo
+  (`shotsTotal`, `shotsOnTarget`, `fouls`, `offsides`); heredarlas de
+  `shotsTotal` publicaba mercados con 12 partidos como «Muestra: 0 · Cobertura:
+  0%». Regresión en `tests/market-catalog.test.js`.
+- La tarjeta de cada equipo declara las ligas de su muestra cuando mezcla más
+  de una, y el informe exportado añade la columna «Ligas de la muestra». Con
+  `leagueId` nulo el motor agrupa todas las competiciones del equipo: decirlo es
+  obligatorio, no opcional.
