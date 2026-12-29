@@ -1,19 +1,680 @@
-const $ = (s,root=document)=>root.querySelector(s);
-const $$ = (s,root=document)=>[...root.querySelectorAll(s)];
-const titles={inicio:"Panel principal",partidos:"Partidos",mercados:"Mercados",clasificacion:"Clasificación",seguimiento:"Seguimiento",historial:"Historial",sistema:"Sistema"};
-function showView(name){$$(".view").forEach(v=>v.classList.toggle("active",v.id===`view-${name}`));$$(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.view===name));$("#page-title").textContent=titles[name]||"AXIOM FOOTBALL";history.replaceState(null,"",`#${name}`);if(name==="seguimiento")renderBets();if(name==="historial")renderHistory();window.scrollTo({top:0,behavior:"smooth"});}
-$("#main-nav").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(b)showView(b.dataset.view)});
-$$("[data-go]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.go)));
-$("#refresh-btn").addEventListener("click",()=>{const b=$("#refresh-btn");b.style.transform="rotate(180deg)";setTimeout(()=>b.style.transform="",250);});
-$("#date-label").textContent=new Intl.DateTimeFormat("es-CO",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"America/Bogota"}).format(new Date()).toUpperCase()+" · COLOMBIA";
-const KEY="axiom-football-user-records-v1";
-function readBets(){try{return JSON.parse(localStorage.getItem(KEY)||"[]")}catch{return []}}
-function saveBets(a){localStorage.setItem(KEY,JSON.stringify(a))}
-function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function renderBets(){const data=readBets();$("#bet-list").innerHTML=data.length?data.map((x,i)=>`<article class="record"><div><b>${esc(x.match)} — ${esc(x.selection)}</b><small>${esc(x.statusLabel)} · ${esc(x.mode)}${x.odds?` · Cuota ${esc(x.odds)}`:""}${x.stake?` · $${Number(x.stake).toLocaleString("es-CO")} COP`:""} · ${new Date(x.created).toLocaleString("es-CO")}</small>${x.notes?`<small>${esc(x.notes)}</small>`:""}</div><button data-delete="${i}" aria-label="Eliminar registro">Eliminar</button></article>`).join(""):`<div class="empty-state"><h3>Aún no hay registros</h3><p>Las selecciones que registres aparecerán aquí.</p></div>`;$$("[data-delete]").forEach(b=>b.addEventListener("click",()=>{const a=readBets();a.splice(Number(b.dataset.delete),1);saveBets(a);renderBets()}));}
-$("#bet-form").addEventListener("submit",e=>{e.preventDefault();const f=new FormData(e.currentTarget);const status=f.get("status");const statusLabel={elegida:"Elegida por mí",confirmada:"Apuesta confirmada por mí",no_aposte:"No aposté"}[status];const a=readBets();a.unshift({match:f.get("match"),selection:f.get("selection"),status,statusLabel,mode:f.get("mode"),odds:f.get("odds"),stake:f.get("stake"),notes:f.get("notes"),created:new Date().toISOString()});saveBets(a);e.currentTarget.reset();renderBets();});
-function renderHistory(){const a=readBets();$("#h-count").textContent=a.length;$("#h-confirmed").textContent=a.filter(x=>x.status==="confirmada").length;}
-const search=$("#fixture-search"), comp=$("#competition-filter");function filterFixtures(){/* Fixtures intentionally remain empty until verified API data is supplied. */}search?.addEventListener("input",filterFixtures);comp?.addEventListener("change",filterFixtures);
-if("serviceWorker" in navigator && location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
-let installPrompt;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;$("#install-btn").hidden=false});$("#install-btn").addEventListener("click",async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$("#install-btn").hidden=true});
-const initial=location.hash.slice(1);if(titles[initial])showView(initial);else showView("inicio");renderHistory();
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+const CONFIG = window.AXIOM_CONFIG || {};
+const API_BASE = String(CONFIG.apiBaseUrl || "").trim().replace(/\/+$/, "");
+const REFRESH_COOLDOWN_MS = Math.max(5, Number(CONFIG.refreshCooldownSeconds) || 30) * 1000;
+const REQUEST_TIMEOUT_MS = Math.max(3000, Number(CONFIG.requestTimeoutMs) || 12000);
+
+function timeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+  return undefined;
+}
+
+const titles = {
+  inicio: "Panel principal",
+  partidos: "Partidos",
+  mercados: "Mercados",
+  clasificacion: "Clasificación",
+  seguimiento: "Seguimiento",
+  historial: "Historial",
+  sistema: "Sistema"
+};
+
+const STATUS_LABELS = {
+  NS: "Por jugar",
+  TBD: "Por confirmar",
+  "1H": "1T en vivo",
+  HT: "Descanso",
+  "2H": "2T en vivo",
+  ET: "Prórroga",
+  BT: "Descanso prórroga",
+  P: "Penales",
+  FT: "Finalizado",
+  AET: "Final (prórroga)",
+  PEN: "Final (penales)",
+  PST: "Pospuesto",
+  CANC: "Cancelado",
+  ABD: "Suspendido",
+  SUSP: "Interrumpido",
+  INT: "Interrumpido"
+};
+
+let allFixtures = [];
+let lastRefreshAt = 0;
+let lastFixturesMeta = null;
+
+function showView(name) {
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
+  $$(".nav-item").forEach((b) => {
+    const active = b.dataset.view === name;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
+  const pageTitle = titles[name] || "AXIOM FOOTBALL";
+  $("#page-title").textContent = pageTitle;
+  document.title = name === "inicio" ? "AXIOM FOOTBALL" : `${pageTitle} · AXIOM FOOTBALL`;
+  history.replaceState(null, "", `#${name}`);
+  if (name === "seguimiento") renderBets();
+  if (name === "historial") renderHistory();
+  if (name === "sistema") renderSystemQualityPanel();
+  if (typeof window.scrollTo === "function") window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+$("#main-nav").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-view]");
+  if (b) showView(b.dataset.view);
+});
+$$("[data-go]").forEach((b) => b.addEventListener("click", () => showView(b.dataset.go)));
+
+$("#date-label").textContent = new Intl.DateTimeFormat("es-CO", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "America/Bogota"
+}).format(new Date()).toUpperCase() + " · COLOMBIA";
+
+const KEY = "axiom-football-user-records-v1";
+
+function makeRecordId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `rec-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function readBets() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(KEY) || "[]");
+    if (!Array.isArray(parsed)) return [];
+    let migrated = false;
+    const normalized = parsed.map((item) => {
+      if (item && typeof item === "object" && !item.id) {
+        migrated = true;
+        return { ...item, id: makeRecordId() };
+      }
+      return item;
+    });
+    if (migrated) saveBets(normalized);
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
+function saveBets(records) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(records));
+    return true;
+  } catch {
+    showBetFeedback("No se pudo guardar en este navegador (almacenamiento lleno o bloqueado).", "error");
+    return false;
+  }
+}
+
+function showBetFeedback(message, tone = "ok") {
+  const el = $("#bet-feedback");
+  if (!el) return;
+  el.textContent = message;
+  el.className = `bet-feedback ${tone}`;
+  el.hidden = !message;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
+}
+
+function safeHttpUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function normalizeText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function teamInitials(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return String(name || "FC").slice(0, 3).toUpperCase();
+}
+
+function renderBets() {
+  const data = readBets();
+  const list = $("#bet-list");
+  if (!list) return;
+  list.innerHTML = data.length
+    ? data.map((x) => {
+        const stakeNum = x.stake ? Number(x.stake) : NaN;
+        const stakeText = Number.isFinite(stakeNum) && stakeNum > 0
+          ? ` · $${stakeNum.toLocaleString("es-CO")} COP`
+          : "";
+        return `<article class="record"><div><b>${esc(x.match)} — ${esc(x.selection)}</b><small>${esc(x.statusLabel)} · ${esc(x.mode)}${x.odds ? ` · Cuota ${esc(x.odds)}` : ""}${stakeText} · ${esc(new Date(x.created).toLocaleString("es-CO"))}</small>${x.notes ? `<small>${esc(x.notes)}</small>` : ""}</div><button type="button" data-delete-id="${esc(x.id)}" aria-label="Eliminar registro">Eliminar</button></article>`;
+      }).join("")
+    : `<div class="empty-state"><h3>Aún no hay registros</h3><p>Las selecciones que registres aparecerán aquí.</p></div>`;
+
+  $$("[data-delete-id]", list).forEach((b) => {
+    b.addEventListener("click", () => {
+      const targetId = b.dataset.deleteId;
+      const next = readBets().filter((item) => item.id !== targetId);
+      if (saveBets(next)) {
+        renderBets();
+        renderHistory();
+        showBetFeedback("Registro eliminado de este dispositivo.", "ok");
+      }
+    });
+  });
+}
+
+$("#bet-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = new FormData(e.currentTarget);
+  const status = String(f.get("status") || "elegida");
+  const statusLabel = {
+    elegida: "Elegida por mí",
+    confirmada: "Apuesta confirmada por mí",
+    no_aposte: "No aposté"
+  }[status] || "Elegida por mí";
+
+  const next = readBets();
+  next.unshift({
+    id: makeRecordId(),
+    match: String(f.get("match") || "").trim(),
+    selection: String(f.get("selection") || "").trim(),
+    status,
+    statusLabel,
+    mode: String(f.get("mode") || "Individual"),
+    odds: String(f.get("odds") || "").trim(),
+    stake: String(f.get("stake") || "").trim(),
+    notes: String(f.get("notes") || "").trim(),
+    created: new Date().toISOString()
+  });
+
+  if (saveBets(next)) {
+    e.currentTarget.reset();
+    renderBets();
+    renderHistory();
+    showBetFeedback("Registro guardado localmente en este dispositivo.", "ok");
+  }
+});
+
+const exportBtn = $("#export-bets-btn");
+if (exportBtn) {
+  exportBtn.addEventListener("click", () => {
+    const data = readBets();
+    if (!data.length) {
+      showBetFeedback("No hay registros todavía para exportar.", "warn");
+      return;
+    }
+    const payload = JSON.stringify({
+      app: "AXIOM FOOTBALL",
+      exportedAt: new Date().toISOString(),
+      count: data.length,
+      records: data
+    }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+    link.href = url;
+    link.download = `axiom-seguimiento-${day}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showBetFeedback(`Respaldo exportado (${data.length} registros).`, "ok");
+  });
+}
+
+function renderHistory() {
+  const a = readBets();
+  $("#h-count").textContent = a.length;
+  $("#h-confirmed").textContent = a.filter((x) => x.status === "confirmada").length;
+}
+
+function setConnectionPill(text, tone = "") {
+  const pill = $("#connection-pill");
+  const label = $("#connection-text");
+  if (!pill || !label) return;
+  label.textContent = text;
+  pill.className = tone ? `live-pill ${tone}` : "live-pill";
+}
+
+function setInicioNotice(title, text) {
+  const t = $("#inicio-notice-title");
+  const p = $("#inicio-notice-text");
+  if (t) t.textContent = title;
+  if (p) p.textContent = text;
+}
+
+function formatBogotaKickoff(isoDate) {
+  const date = new Date(isoDate);
+  if (!Number.isFinite(date.getTime())) return "Hora por confirmar";
+  return new Intl.DateTimeFormat("es-CO", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "America/Bogota"
+  }).format(date);
+}
+
+function statusBadgeClass(code) {
+  if (["1H", "HT", "2H", "ET", "BT", "P"].includes(code)) return "live";
+  if (["PST", "CANC", "ABD", "SUSP", "INT"].includes(code)) return "warn";
+  if (["FT", "AET", "PEN"].includes(code)) return "done";
+  return "neutral";
+}
+
+function renderCoverage(fixtures) {
+  const counts = new Map();
+  fixtures.forEach((f) => {
+    const id = String(f.leagueId || "");
+    counts.set(id, (counts.get(id) || 0) + 1);
+  });
+
+  $$("#coverage-list li[data-league-id]").forEach((li) => {
+    const ids = li.dataset.leagueId.split(",").map((s) => s.trim());
+    const total = ids.reduce((acc, id) => acc + (counts.get(id) || 0), 0);
+    const badge = li.querySelector("b");
+    if (!badge) return;
+    if (!API_BASE) {
+      badge.textContent = "Pendiente";
+      badge.className = "pending";
+      return;
+    }
+    badge.textContent = total > 0 ? `${total} partido${total === 1 ? "" : "s"}` : "0 hoy (24h)";
+    badge.className = total > 0 ? "active-count" : "muted-count";
+  });
+}
+
+function renderRadar(fixtures, meta) {
+  const tag = $("#radar-tag");
+  const body = $("#radar-body");
+  if (!tag || !body) return;
+
+  if (!fixtures.length) {
+    tag.textContent = meta ? "SIN PARTIDOS 24H" : "SIN DATOS EN VIVO";
+    body.className = "radar-empty";
+    body.innerHTML = `<div class="radar-ring"><span>AX</span></div><div><b>${meta ? "No hay partidos en las ligas seguidas" : "Radar en espera de datos"}</b><p>${meta ? "No se detectaron encuentros en las próximas 24 horas para las 9 competiciones configuradas." : "Ordenará partidos por calidad de información y potencial estadístico, nunca por cuota alta."}</p></div>`;
+    return;
+  }
+
+  tag.textContent = `${fixtures.length} EN VENTANA`;
+  const nextUp = fixtures.slice(0, 4);
+  body.className = "radar-list";
+  body.innerHTML = nextUp.map((f) => {
+    const code = f.status || "NS";
+    const statusLabel = STATUS_LABELS[code] || code;
+    return `<div class="radar-item"><div><b>${esc(f.home?.name)} vs ${esc(f.away?.name)}</b><small>${esc(f.league)} · ${esc(formatBogotaKickoff(f.date))}</small></div><span class="tag ${statusBadgeClass(code)}">${esc(statusLabel)}</span></div>`;
+  }).join("");
+}
+
+function renderFixturesList(fixtures) {
+  const container = $("#fixtures-list");
+  if (!container) return;
+
+  if (!API_BASE) {
+    container.className = "empty-state large";
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
+    const btn = container.querySelector("[data-go-inline]");
+    if (btn) btn.addEventListener("click", () => showView("sistema"));
+    return;
+  }
+
+  if (!fixtures.length) {
+    container.className = "empty-state large";
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada.</p>`;
+    return;
+  }
+
+  const groups = new Map();
+  fixtures.forEach((f) => {
+    const league = f.league || "Otra competición";
+    if (!groups.has(league)) groups.set(league, []);
+    groups.get(league).push(f);
+  });
+
+  container.className = "fixtures-groups";
+  container.innerHTML = [...groups.entries()].map(([league, items]) => `
+    <div class="fixture-group">
+      <div class="fixture-group-head"><h4>${esc(league)}</h4><span class="tag neutral">${items.length}</span></div>
+      <div class="fixtures-grid">
+        ${items.map((f) => {
+          const code = f.status || "NS";
+          const statusLabel = STATUS_LABELS[code] || code;
+          const homeLogo = safeHttpUrl(f.home?.logo);
+          const awayLogo = safeHttpUrl(f.away?.logo);
+          const scoreText = (f.goals && Number.isFinite(f.goals.home) && Number.isFinite(f.goals.away))
+            ? `${f.goals.home} – ${f.goals.away}`
+            : "VS";
+          return `
+            <article class="fixture-card">
+              <div class="fixture-meta">
+                <span>${esc(formatBogotaKickoff(f.date))}</span>
+                <span class="tag ${statusBadgeClass(code)}">${esc(statusLabel)}${f.elapsed ? ` ${esc(f.elapsed)}'` : ""}</span>
+              </div>
+              <div class="fixture-teams">
+                <div class="fixture-team">
+                  ${homeLogo ? `<img class="fixture-logo" src="${esc(homeLogo)}" alt="" loading="lazy">` : ""}
+                  <span class="fixture-fallback"${homeLogo ? " hidden" : ""}>${esc(teamInitials(f.home?.name))}</span>
+                  <span class="fixture-name">${esc(f.home?.name)}</span>
+                </div>
+                <span class="fixture-score">${esc(scoreText)}</span>
+                <div class="fixture-team away">
+                  <span class="fixture-name">${esc(f.away?.name)}</span>
+                  ${awayLogo ? `<img class="fixture-logo" src="${esc(awayLogo)}" alt="" loading="lazy">` : ""}
+                  <span class="fixture-fallback"${awayLogo ? " hidden" : ""}>${esc(teamInitials(f.away?.name))}</span>
+                </div>
+              </div>
+              <div class="fixture-actions">
+                <button class="secondary-btn analyze-fixture-btn" type="button" data-analyze-id="${esc(f.id)}">Analizar partido</button>
+              </div>
+            </article>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `).join("");
+
+  $$(".fixture-logo", container).forEach((img) => {
+    img.addEventListener("error", () => {
+      img.hidden = true;
+      const fallback = img.nextElementSibling;
+      if (fallback && fallback.classList.contains("fixture-fallback")) fallback.hidden = false;
+    }, { once: true });
+  });
+}
+
+function filterFixtures() {
+  if (!API_BASE) return;
+  const query = normalizeText($("#fixture-search")?.value || "");
+  const selectedComp = normalizeText($("#competition-filter")?.value || "");
+
+  const filtered = allFixtures.filter((f) => {
+    const matchesComp = !selectedComp || normalizeText(f.league) === selectedComp;
+    if (!matchesComp) return false;
+    if (!query) return true;
+    const haystack = normalizeText(`${f.home?.name || ""} ${f.away?.name || ""} ${f.league || ""} ${f.country || ""}`);
+    return haystack.includes(query);
+  });
+
+  renderFixturesList(filtered);
+}
+
+function updateSystemCard(health, fixturesMeta, errMessage) {
+  const apiHeading = $("#sys-api-heading");
+  const apiText = $("#sys-api-text");
+  const statusTag = $("#sys-status-tag");
+
+  if (!API_BASE) {
+    if (statusTag) { statusTag.textContent = "SIN CONFIGURAR"; statusTag.className = "tag warning"; }
+    return;
+  }
+
+  if (errMessage) {
+    if (apiHeading) apiHeading.innerHTML = `<span class="warn-dot"></span> Con error temporal`;
+    if (apiText) apiText.textContent = errMessage;
+    if (statusTag) { statusTag.textContent = "DEGRADADO"; statusTag.className = "tag warning"; }
+    return;
+  }
+
+  if (health && health.status === "online") {
+    const ok = Boolean(health.apiKeyConfigured && health.cacheConfigured);
+    if (apiHeading) apiHeading.innerHTML = `<span class="${ok ? "ok-dot" : "warn-dot"}"></span> ${ok ? "Worker conectado" : "Configuración incompleta"}`;
+    const sourceSummary = fixturesMeta?.sources?.length
+      ? ` Últimas fuentes: ${fixturesMeta.sources.map((s) => `${s.date} (${s.source})`).join(", ")}.`
+      : "";
+    if (apiText) {
+      apiText.textContent = `API key: ${health.apiKeyConfigured ? "configurada" : "faltante"} · Caché KV: ${health.cacheConfigured ? "vinculada" : "faltante"}.${sourceSummary}`;
+    }
+    if (statusTag) {
+      statusTag.textContent = ok ? "FIXTURES CONECTADOS" : "REVISAR WORKER";
+      statusTag.className = ok ? "tag green-tag" : "tag warning";
+    }
+  }
+}
+
+async function loadData(isManual = false) {
+  if (!API_BASE) {
+    renderCoverage([]);
+    renderRadar([], null);
+    renderFixturesList([]);
+    updateSystemCard(null, null, null);
+    return;
+  }
+
+  const now = Date.now();
+  if (isManual && now - lastRefreshAt < REFRESH_COOLDOWN_MS) {
+    const wait = Math.ceil((REFRESH_COOLDOWN_MS - (now - lastRefreshAt)) / 1000);
+    setConnectionPill(`ESPERA ${wait}S`, "warn");
+    return;
+  }
+  lastRefreshAt = now;
+  setConnectionPill("ACTUALIZANDO…", "warn");
+
+  let health = null;
+  try {
+    const hRes = await fetch(`${API_BASE}/api/health`, {
+      method: "GET",
+      signal: timeoutSignal(REQUEST_TIMEOUT_MS)
+    });
+    if (hRes.ok) health = await hRes.json();
+  } catch {
+    health = null;
+  }
+
+  try {
+    const fRes = await fetch(`${API_BASE}/api/fixtures`, {
+      method: "GET",
+      signal: timeoutSignal(REQUEST_TIMEOUT_MS)
+    });
+    const body = await fRes.json().catch(() => ({}));
+
+    if (!fRes.ok || !body.success) {
+      const waitMsg = body.retryAfterSeconds ? ` Reintentar en ${body.retryAfterSeconds}s.` : "";
+      const retainedNote = allFixtures.length > 0
+        ? " Se mantienen en pantalla los partidos de la última carga válida."
+        : "";
+      const errMsg = `${body.error || `Error HTTP ${fRes.status}`}${waitMsg}${retainedNote}`;
+      setConnectionPill(fRes.status === 429 ? "EN PAUSA (LÍMITE)" : "ERROR CONEXIÓN", "error");
+      setInicioNotice("No se pudieron actualizar los partidos", errMsg);
+      updateSystemCard(health, body.cache || null, errMsg);
+      return;
+    }
+
+    allFixtures = Array.isArray(body.fixtures) ? body.fixtures : [];
+    lastFixturesMeta = body.cache || null;
+
+    const sources = lastFixturesMeta?.sources || [];
+    const hasStale = sources.some((s) => String(s.source || "").startsWith("stale-cache"));
+    const isPartial = Boolean(body.partial);
+
+    $("#m-fixtures").textContent = String(allFixtures.length);
+    const fNote = $("#m-fixtures-note");
+    if (fNote) {
+      fNote.textContent = isPartial
+        ? "Ventana parcial (una fecha falló)"
+        : hasStale
+          ? "Datos desde caché de respaldo"
+          : "Actualizado desde Worker AXIOM";
+    }
+
+    setConnectionPill(
+      isPartial ? "DATOS PARCIALES" : hasStale ? "CACHÉ RESPALDO" : "WORKER ACTIVO",
+      isPartial || hasStale ? "warn" : "online"
+    );
+
+    setInicioNotice(
+      isPartial || hasStale ? "Conexión activa con advertencia de caché" : "Calendario conectado al Worker de Cloudflare",
+      isPartial || hasStale
+        ? "Se muestran los últimos datos válidos disponibles para proteger el límite diario de API-Football. Las estadísticas avanzadas, cuotas y T−30 siguen pendientes."
+        : `${allFixtures.length} partidos detectados en las próximas 24 horas (hora Colombia). Las estadísticas avanzadas, cuotas multicasa y revisión T−30 siguen pendientes.`
+    );
+
+    renderCoverage(allFixtures);
+    renderRadar(allFixtures, lastFixturesMeta);
+    filterFixtures();
+    updateSystemCard(health, lastFixturesMeta, null);
+  } catch (caught) {
+    const isTimeout = caught && (caught.name === "TimeoutError" || caught.name === "AbortError");
+    const retainedNote = allFixtures.length > 0
+      ? " Se mantienen en pantalla los partidos de la última carga válida."
+      : "";
+    const errMsg = isTimeout
+      ? `La consulta al Worker superó el tiempo máximo (${Math.round(REQUEST_TIMEOUT_MS / 1000)}s).${retainedNote}`
+      : `No fue posible contactar el Worker configurado. Verifica la URL en config.js y CORS.${retainedNote}`;
+    setConnectionPill(isTimeout ? "TIMEOUT CONEXIÓN" : "OFFLINE / ERROR", "error");
+    setInicioNotice(isTimeout ? "Tiempo de espera agotado" : "Error de conexión con el Worker", errMsg);
+    updateSystemCard(health, null, errMsg);
+  }
+}
+
+$("#refresh-btn").addEventListener("click", () => {
+  const b = $("#refresh-btn");
+  b.style.transform = "rotate(180deg)";
+  setTimeout(() => { b.style.transform = ""; }, 250);
+  loadData(true);
+});
+
+$("#fixture-search")?.addEventListener("input", filterFixtures);
+$("#competition-filter")?.addEventListener("change", filterFixtures);
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+}
+
+let installPrompt;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $("#install-btn").hidden = false;
+});
+$("#install-btn").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $("#install-btn").hidden = true;
+});
+
+const initial = location.hash.slice(1);
+if (titles[initial]) showView(initial);
+else showView("inicio");
+renderHistory();
+loadData(false);
+
+function renderSelectedMatchAnalysis(fixture) {
+  const container = $("#match-analysis-container");
+  if (!container || !fixture) return;
+  const analytics = window.AXIOM_ANALYTICS;
+  if (!analytics || typeof analytics.analyzeMatch !== "function") {
+    container.innerHTML = `<div class="axiom-card axiom-state-loading">Cargando motor de análisis...</div>`;
+    return;
+  }
+  const analysis = analytics.analyzeMatch({
+    fixtureId: fixture.id,
+    leagueId: fixture.leagueId ?? null,
+    league: fixture.league || "",
+    homeTeamId: fixture.home?.id ?? null,
+    awayTeamId: fixture.away?.id ?? null,
+    homeTeam: fixture.home?.name || "Local",
+    awayTeam: fixture.away?.name || "Visitante",
+    homeMatches: [],
+    awayMatches: [],
+    referenceDate: fixture.date || new Date().toISOString(),
+    isModelValidated: false
+  });
+  container.innerHTML = `${analytics.renderMatchAnalysisCard(analysis, "AVAILABLE")}
+    <div class="axiom-analysis-actions" style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <button class="secondary-btn" type="button" id="log-analysis-btn">Registrar análisis en seguimiento</button>
+      <span class="axiom-badge axiom-badge-warn">MODELO NO VALIDADO</span>
+    </div>`;
+  const logBtn = $("#log-analysis-btn");
+  if (logBtn) {
+    logBtn.addEventListener("click", () => {
+      const entry = {
+        id: `analysis-${fixture.id}-${Date.now()}`,
+        fixtureId: fixture.id,
+        match: `${fixture.home?.name || "Local"} vs ${fixture.away?.name || "Visitante"}`,
+        competition: fixture.league || "—",
+        market: "Análisis completo (1X2 / O-U / BTTS)",
+        selection: analysis.status === "OK" ? "Con probabilidades" : "SIN APUESTA",
+        odds: null,
+        stake: 0,
+        status: "pending",
+        result: null,
+        analyzedAt: new Date().toISOString(),
+        modelVersion: "axiom-dc-v2",
+        dataOrigin: analysis.prediction?.sampleSize?.home >= 8 && analysis.prediction?.sampleSize?.away >= 8 ? "REAL" : "UNAVAILABLE",
+        validationStatus: "MODELO NO VALIDADO",
+        probabilities: analysis.prediction?.probabilities || null,
+        expectedGoals: analysis.prediction?.expectedGoals || null,
+        notes: analysis.conclusion || ""
+      };
+      const existing = loadBets();
+      existing.unshift(entry);
+      saveBets(existing);
+      renderHistory();
+      logBtn.disabled = true;
+      logBtn.textContent = "Registrado en Historial";
+    });
+  }
+  if (typeof container.scrollIntoView === "function") {
+    container.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function renderSystemQualityPanel() {
+  const container = $("#model-quality-container");
+  if (!container) return;
+  const analytics = window.AXIOM_ANALYTICS;
+  if (!analytics || typeof analytics.renderModelQualityPanel !== "function") return;
+  container.innerHTML = analytics.renderModelQualityPanel({
+    dataOrigin: "UNAVAILABLE",
+    isModelValidated: false,
+    datasetVersion: "0.0.0-empty",
+    oddsStatus: "No conectadas",
+    realMatches: 0,
+    leaguesCovered: 0,
+    incompleteCount: 0,
+    brier1X2: "N/D",
+    logLoss1X2: "N/D",
+    evaluated: 0
+  });
+}
+
+const fixturesListEl = $("#fixtures-list");
+if (fixturesListEl) {
+  fixturesListEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-analyze-id]");
+    if (!btn) return;
+    const id = btn.getAttribute("data-analyze-id");
+    const fixture = allFixtures.find((f) => String(f.id) === String(id));
+    if (fixture) renderSelectedMatchAnalysis(fixture);
+  });
+}
+
+window.addEventListener("axiom:analytics-ready", () => {
+  renderSystemQualityPanel();
+});
+renderSystemQualityPanel();

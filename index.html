@@ -38,9 +38,9 @@
           <h1 id="page-title">Panel principal</h1>
         </div>
         <div class="top-actions">
-          <span class="live-pill"><i></i> SISTEMA LOCAL</span>
+          <span class="live-pill" id="connection-pill"><i></i> <span id="connection-text">SISTEMA LOCAL</span></span>
           <button class="icon-btn" id="install-btn" hidden title="Instalar aplicación">↓</button>
-          <button class="icon-btn" id="refresh-btn" title="Actualizar vista">↻</button>
+          <button class="icon-btn" id="refresh-btn" title="Actualizar datos">↻</button>
         </div>
       </header>
 
@@ -57,7 +57,7 @@
 
         <div class="section-heading"><div><div class="eyebrow">VENTANA OPERATIVA</div><h3>Resumen de las próximas 24 horas</h3></div><span class="subtle">Horario Colombia · UTC−5</span></div>
         <div class="metric-grid">
-          <article class="metric"><span>PARTIDOS DETECTADOS</span><strong id="m-fixtures">—</strong><small>Requiere conexión deportiva</small></article>
+          <article class="metric"><span>PARTIDOS DETECTADOS</span><strong id="m-fixtures">—</strong><small id="m-fixtures-note">Requiere conexión deportiva</small></article>
           <article class="metric"><span>ANÁLISIS DISPONIBLES</span><strong id="m-analyses">—</strong><small>Sin datos inventados</small></article>
           <article class="metric"><span>REVISIÓN T−30</span><strong id="m-pending">—</strong><small>Alineaciones por verificar</small></article>
           <article class="metric accent"><span>APUESTAS APROBADAS</span><strong id="m-approved">—</strong><small>EV mínimo +5% y cuota verificable</small></article>
@@ -65,22 +65,22 @@
 
         <div class="dashboard-grid">
           <article class="panel radar-panel">
-            <div class="panel-head"><div><div class="eyebrow">PRIORIZACIÓN</div><h3>Radar AXIOM</h3></div><span class="tag neutral">SIN DATOS EN VIVO</span></div>
-            <div class="radar-empty"><div class="radar-ring"><span>AX</span></div><div><b>Radar en espera de datos</b><p>Ordenará partidos por calidad de información y potencial estadístico, nunca por cuota alta.</p></div></div>
+            <div class="panel-head"><div><div class="eyebrow">PRIORIZACIÓN</div><h3>Radar AXIOM</h3></div><span class="tag neutral" id="radar-tag">SIN DATOS EN VIVO</span></div>
+            <div id="radar-body" class="radar-empty"><div class="radar-ring"><span>AX</span></div><div><b>Radar en espera de datos</b><p>Ordenará partidos por calidad de información y potencial estadístico, nunca por cuota alta.</p></div></div>
           </article>
           <article class="panel">
             <div class="panel-head"><div><div class="eyebrow">CONTROL DE CALIDAD</div><h3>Estado de cobertura</h3></div></div>
-            <ul class="coverage-list">
-              <li><span>Champions League</span><b class="pending">Pendiente</b></li>
-              <li><span>Premier League</span><b class="pending">Pendiente</b></li>
-              <li><span>LaLiga</span><b class="pending">Pendiente</b></li>
-              <li><span>Serie A · Bundesliga · Ligue 1</span><b class="pending">Pendiente</b></li>
-              <li><span>Liga colombiana</span><b class="pending">Pendiente</b></li>
-              <li><span>Libertadores · Sudamericana</span><b class="pending">Pendiente</b></li>
+            <ul class="coverage-list" id="coverage-list">
+              <li data-league-id="2"><span>Champions League</span><b class="pending">Pendiente</b></li>
+              <li data-league-id="39"><span>Premier League</span><b class="pending">Pendiente</b></li>
+              <li data-league-id="140"><span>LaLiga</span><b class="pending">Pendiente</b></li>
+              <li data-league-id="135,78,61"><span>Serie A · Bundesliga · Ligue 1</span><b class="pending">Pendiente</b></li>
+              <li data-league-id="239"><span>Liga colombiana</span><b class="pending">Pendiente</b></li>
+              <li data-league-id="13,11"><span>Libertadores · Sudamericana</span><b class="pending">Pendiente</b></li>
             </ul>
           </article>
         </div>
-        <div class="notice"><span>ⓘ</span><div><b>Conexión de datos aún no validada</b><p>La interfaz está lista para recibir fixtures, estadísticas, cuotas y alineaciones. El proveedor API-Football ha aplicado límites de solicitudes en las pruebas anteriores. No se mostrarán partidos ni cifras ficticias mientras se prepara una capa de caché y control de consultas.</p></div></div>
+        <div class="notice" id="inicio-notice"><span>ⓘ</span><div><b id="inicio-notice-title">Conexión de datos aún no configurada</b><p id="inicio-notice-text">La interfaz está lista para recibir fixtures del Worker de Cloudflare. Define <code>apiBaseUrl</code> en <code>config.js</code> cuando quieras activarla. No se mostrarán partidos ni cifras ficticias.</p></div></div>
       </section>
 
       <section class="view" id="view-partidos">
@@ -90,6 +90,7 @@
           <select id="competition-filter"><option value="">Todas las competiciones</option><option>Champions League</option><option>Premier League</option><option>LaLiga</option><option>Serie A</option><option>Bundesliga</option><option>Liga colombiana</option><option>Ligue 1</option><option>Copa Libertadores</option><option>Copa Sudamericana</option></select>
         </div>
         <div id="fixtures-list" class="empty-state large"><div class="empty-icon">◷</div><h3>Esperando calendario verificado</h3><p>Cuando la fuente deportiva esté conectada, aquí aparecerán los partidos de las próximas 24 horas, agrupados por competición y hora de Colombia.</p><button class="secondary-btn" data-go="sistema">Ver estado de conexión</button></div>
+        <section id="match-analysis-container" class="match-analysis-container" aria-live="polite"></section>
       </section>
 
       <section class="view" id="view-mercados">
@@ -133,7 +134,11 @@
             <label>Importe COP (opcional)<input name="stake" type="number" min="0" step="100" placeholder="Ej. 10000"></label>
             <label class="wide">Nota (opcional)<textarea name="notes" rows="2" placeholder="Casa, segunda selección, contexto…"></textarea></label>
           </div>
-          <button class="primary-btn" type="submit">Guardar en este dispositivo <span>→</span></button>
+          <div class="form-actions">
+            <button class="primary-btn" type="submit">Guardar en este dispositivo <span>→</span></button>
+            <button class="secondary-btn" type="button" id="export-bets-btn">Exportar respaldo JSON</button>
+          </div>
+          <p id="bet-feedback" class="bet-feedback" hidden role="status" aria-live="polite"></p>
           <p class="subtle tiny">Los registros se guardan localmente en este navegador. No se sincronizan con la nube ni se envían a terceros.</p>
         </form>
         <div id="bet-list" class="record-list"></div>
@@ -151,13 +156,14 @@
       </section>
 
       <section class="view" id="view-sistema">
-        <div class="section-heading"><div><div class="eyebrow">INFRAESTRUCTURA</div><h3>Estado del sistema</h3></div><span class="tag warning">INTEGRACIÓN PENDIENTE</span></div>
+        <div class="section-heading"><div><div class="eyebrow">INFRAESTRUCTURA</div><h3>Estado del sistema</h3></div><span class="tag warning" id="sys-status-tag">SIN CONFIGURAR</span></div>
         <div class="system-grid">
           <article class="panel"><div class="eyebrow">INTERFAZ</div><h3><span class="ok-dot"></span> Operativa</h3><p>Vistas, navegación, diseño adaptable y almacenamiento local disponibles.</p></article>
-          <article class="panel"><div class="eyebrow">FUENTE DEPORTIVA</div><h3><span class="warn-dot"></span> No validada</h3><p>API-Football: clave configurada en Cloudflare según la prueba anterior, pero las consultas recibieron límite de solicitudes por minuto.</p></article>
+          <article class="panel"><div class="eyebrow">FUENTE DEPORTIVA</div><h3 id="sys-api-heading"><span class="warn-dot"></span> Pendiente de enlace</h3><p id="sys-api-text">Define <code>apiBaseUrl</code> en <code>config.js</code> con la URL del Cloudflare Worker para verificar salud y caché de API-Football.</p></article>
           <article class="panel"><div class="eyebrow">CUOTAS MULTICASA</div><h3><span class="warn-dot"></span> No conectadas</h3><p>Falta una fuente verificable para Pinnacle, bet365, Betfair, William Hill y Unibet, según disponibilidad legal y cobertura.</p></article>
           <article class="panel"><div class="eyebrow">AUTOMATIZACIÓN CLOUD</div><h3><span class="warn-dot"></span> Pendiente</h3><p>Para operar cerrada la app se requiere backend, caché, scheduler, almacenamiento y notificaciones. La interfaz por sí sola no ejecuta procesos en segundo plano.</p></article>
         </div>
+        <section id="model-quality-container" class="model-quality-container"></section>
         <article class="panel integration-panel">
           <div class="eyebrow">PLAN DE INTEGRACIÓN SEGURA</div><h3>Qué falta para activar el análisis autónomo</h3>
           <ol class="steps">
@@ -173,6 +179,13 @@
       <footer>AXIOM FOOTBALL <span>·</span> INTELLIGENCE BEHIND FOOTBALL. <span class="footer-right">Análisis responsable · Sin ejecución de apuestas</span></footer>
     </main>
   </div>
+  <script type="module">
+    import { analyzeMatch } from "./engine/match-analysis.js";
+    import { renderMatchAnalysisCard, renderModelQualityPanel } from "./pwa-analytics.js";
+    window.AXIOM_ANALYTICS = { analyzeMatch, renderMatchAnalysisCard, renderModelQualityPanel };
+    window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
+  </script>
+  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
