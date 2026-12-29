@@ -10,9 +10,10 @@ Consultado con la API de GitHub el 2026-12-29:
 
 | Dato | Valor |
 | --- | --- |
-| Fuente de Pages | rama `feat/football-data-integration`, ruta `/`, build legacy |
+| Fuente de Pages | rama `feat/stabilize-worker-and-pwa`, ruta `/`, build legacy |
 | Último despliegue | `0736caa` — "fix(api): align client contract with worker response" |
 | `main` | `b90c031` — "feat: activate evidence-based market analysis" |
+| Ramas remotas | `main` (`b90c031`) y `feat/stabilize-worker-and-pwa` (`0736caa`) |
 | Divergencia | `main` y la rama publicada difieren en 6 commits cada una |
 | Commit no publicado en `main` | `3d17bfe` — "data: import Liga BetPlay historical dataset" |
 | Workflows | solo `pages-build-deployment` (dinámico de GitHub) |
@@ -79,7 +80,7 @@ No se aborda en Fase 1 porque implica mover el hosting.
 Opción B, y solo después de:
 
 1. Congelar la rama publicada (no aceptar más commits en
-   `feat/football-data-integration`).
+   `feat/stabilize-worker-and-pwa`, hoy en `0736caa`).
 2. Revisar `3d17bfe` (dataset BetPlay) y decidir si se mantiene en `main`.
 3. Probar `main` en local con `node dev-proxy.mjs` (sirve el árbol actual en
    `http://127.0.0.1:8080`).
