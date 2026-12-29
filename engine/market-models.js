@@ -38,6 +38,12 @@ export function poissonDistribution(lambda, maxK = 25) {
   return pmf;
 }
 
+function clamp01(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.min(1, Math.max(0, number));
+}
+
 function logGamma(z) {
   const coefficients = [
     676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
@@ -176,14 +182,26 @@ export function threeWayFromCounts(pmfHome, pmfAway) {
   return { home, draw, away };
 }
 
-export function fairOdds(probability) {
+/**
+ * Cuota justa con devolución. Si la línea es entera, la parte de la
+ * probabilidad que se devuelve no se paga: la cuota justa es
+ * `(1 - push) / p_ganar`, no `1 / p_ganar`.
+ */
+export function fairOdds(probability, push = 0) {
   if (!Number.isFinite(probability) || probability <= 0) return null;
-  return 1 / probability;
+  const refund = clamp01(push);
+  if (refund >= 1) return null;
+  return (1 - refund) / probability;
 }
 
-export function expectedValue(probability, odds) {
-  if (!Number.isFinite(probability) || !Number.isFinite(odds) || odds <= 1) return null;
-  return probability * odds - 1;
+/**
+ * Valor esperado por unidad apostada: `p_ganar × cuota − (1 − push)`.
+ * La devolución no gana ni pierde, así que se descuenta del coste.
+ */
+export function expectedValue(probability, odds, push = 0) {
+  if (!Number.isFinite(probability) || probability <= 0) return null;
+  if (!Number.isFinite(odds) || odds <= 1) return null;
+  return probability * odds - (1 - clamp01(push));
 }
 
 /** Peso exponencial por antigüedad (vida media en días). */
@@ -209,7 +227,7 @@ export function shrinkMean({ values, weights, prior, strength = 4 }) {
  * Tasas por equipo de un campo estadístico: a favor y en contra, con peso por
  * antigüedad. Solo usa partidos con el dato presente.
  */
-export function teamStatRates(records, { teamId, field, beforeDate, halfLifeDays = 365, prior = null, strength = 4 } = {}) {
+export function teamStatRates(records, { teamId, field, beforeDate, halfLifeDays = 365, prior = null, strength = 4, extract = null } = {}) {
   const referenceMs = new Date(beforeDate).getTime();
   if (!Number.isFinite(referenceMs)) return { forMean: null, againstMean: null, matches: 0, weightSum: 0 };
 
@@ -226,8 +244,8 @@ export function teamStatRates(records, { teamId, field, beforeDate, halfLifeDays
     const isAway = String(record.awayTeamId) === String(teamId);
     if (!isHome && !isAway) continue;
 
-    const own = isHome ? record?.stats?.home?.[field] : record?.stats?.away?.[field];
-    const rival = isHome ? record?.stats?.away?.[field] : record?.stats?.home?.[field];
+    const own = extract ? extract(record?.stats, isHome ? "home" : "away") : record?.stats?.[isHome ? "home" : "away"]?.[field];
+    const rival = extract ? extract(record?.stats, isHome ? "away" : "home") : record?.stats?.[isHome ? "away" : "home"]?.[field];
     if (!Number.isFinite(own)) continue;
 
     const weight = recencyWeight(dateMs, referenceMs, halfLifeDays);
@@ -272,7 +290,46 @@ export function confidenceFor({ matches = 0, dispersion = null, coverage = 1 } =
   else reasons.push(`Cobertura del dato baja: ${Math.round(coverage * 100)}%.`);
 
   score = Math.max(0, Math.min(1, score));
-  const level = matches < MIN_MARKET_SAMPLE ? "INSUFICIENTE" : score >= 0.8 ? "ALTA" : score >= 0.55 ? "MEDIA" : "BAJA";
+  if (matches >= MIN_MARKET_SAMPLE && matches < 50) {
+    reasons.push(`Muestra de ${matches} partidos: la confianza no puede ser ALTA por debajo de 50.`);
+  }
+  const level = matches < MIN_MARKET_SAMPLE
+    ? "INSUFICIENTE"
+    : matches < 50
+      ? score >= 0.55 ? "MEDIA" : "BAJA"
+      : score >= 0.8 ? "ALTA" : score >= 0.55 ? "MEDIA" : "BAJA";
 
   return { level, score: Number(score.toFixed(2)), reasons };
+}
+
+
+/* ------------------------------------------------------------------ *
+ * Liquidación de tarjetas
+ *
+ * Cada casa cuenta amarillas y rojas a su manera. AXIOM no elige por ti:
+ * el perfil se declara y se aplica igual en el modelo, en el total por
+ * equipo y en la validación, para no mezclar reglas.
+ * ------------------------------------------------------------------ */
+
+export const CARD_SETTLEMENT_PROFILES = Object.freeze({
+  STANDARD: Object.freeze({ id: "STANDARD", label: "Amarilla 1 · roja 1", yellow: 1, red: 1 }),
+  RED_DOUBLE: Object.freeze({ id: "RED_DOUBLE", label: "Amarilla 1 · roja 2", yellow: 1, red: 2 }),
+  YELLOW_ONLY: Object.freeze({ id: "YELLOW_ONLY", label: "Solo amarillas", yellow: 1, red: 0 })
+});
+
+/** Devuelve el perfil pedido o el estándar, sin inventar reglas nuevas. */
+export function resolveCardSettlement(id) {
+  const key = String(id ?? "").toUpperCase();
+  return CARD_SETTLEMENT_PROFILES[key] || CARD_SETTLEMENT_PROFILES.STANDARD;
+}
+
+/**
+ * Tarjetas liquidadas de un equipo. Devuelve `null` si no hay amarillas
+ * registradas; una roja ausente se asume 0 y el mercado lo declara.
+ */
+export function settleCards(teamStats, profile = CARD_SETTLEMENT_PROFILES.STANDARD) {
+  const yellow = teamStats?.yellowCards;
+  if (!Number.isFinite(yellow)) return null;
+  const red = Number.isFinite(teamStats?.redCards) ? teamStats.redCards : 0;
+  return yellow * profile.yellow + red * profile.red;
 }

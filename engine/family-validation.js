@@ -13,6 +13,8 @@ import {
   negativeBinomialDistribution,
   overUnder,
   poissonDistribution,
+  resolveCardSettlement,
+  settleCards,
   teamStatRates
 } from "./market-models.js";
 
@@ -29,12 +31,13 @@ export const FAMILY_VALIDATION_THRESHOLDS = Object.freeze({
   maxEce: 0.08
 });
 
-function predictOver(priorRecords, { field, homeTeamId, awayTeamId, referenceDate, line }) {
+function predictOver(priorRecords, { field, homeTeamId, awayTeamId, referenceDate, line, extract = null }) {
+  const valueOf = extract || ((stats, side) => stats?.[side]?.[field]);
   const homeValues = [];
   const awayValues = [];
   for (const record of priorRecords) {
-    const h = record?.stats?.home?.[field];
-    const a = record?.stats?.away?.[field];
+    const h = valueOf(record?.stats, "home");
+    const a = valueOf(record?.stats, "away");
     if (Number.isFinite(h)) homeValues.push(h);
     if (Number.isFinite(a)) awayValues.push(a);
   }
@@ -42,8 +45,8 @@ function predictOver(priorRecords, { field, homeTeamId, awayTeamId, referenceDat
   const priorHome = average(homeValues);
   const priorAway = average(awayValues);
 
-  const homeRates = teamStatRates(priorRecords, { teamId: homeTeamId, field, beforeDate: referenceDate, prior: priorHome });
-  const awayRates = teamStatRates(priorRecords, { teamId: awayTeamId, field, beforeDate: referenceDate, prior: priorAway });
+  const homeRates = teamStatRates(priorRecords, { teamId: homeTeamId, field, beforeDate: referenceDate, prior: priorHome, extract });
+  const awayRates = teamStatRates(priorRecords, { teamId: awayTeamId, field, beforeDate: referenceDate, prior: priorAway, extract });
   if (!Number.isFinite(homeRates.forMean) || !Number.isFinite(awayRates.forMean)) return null;
 
   const lambdaHome = (homeRates.forMean + (awayRates.againstMean ?? homeRates.forMean)) / 2;
@@ -53,8 +56,8 @@ function predictOver(priorRecords, { field, homeTeamId, awayTeamId, referenceDat
 
   const values = [];
   for (const record of priorRecords) {
-    const h = record?.stats?.home?.[field];
-    const a = record?.stats?.away?.[field];
+    const h = valueOf(record?.stats, "home");
+    const a = valueOf(record?.stats, "away");
     if (Number.isFinite(h) && Number.isFinite(a)) values.push(h + a);
   }
   if (values.length < MIN_MARKET_SAMPLE) return null;
@@ -76,7 +79,8 @@ export function validateFamily({
   family = "CORNERS",
   line = null,
   minPrior = MIN_MARKET_SAMPLE,
-  thresholds = FAMILY_VALIDATION_THRESHOLDS
+  thresholds = FAMILY_VALIDATION_THRESHOLDS,
+  cardSettlement = null
 } = {}) {
   const config = FAMILY_FIELDS[family];
   if (!config) {
@@ -84,10 +88,14 @@ export function validateFamily({
   }
   const targetLine = Number.isFinite(line) ? line : config.line;
 
+  const profile = family === "CARDS" && cardSettlement ? resolveCardSettlement(cardSettlement) : null;
+  const extract = profile ? (stats, side) => settleCards(stats?.[side], profile) : null;
+  const valueOf = extract || ((stats, side) => stats?.[side]?.[config.field]);
+
   const matches = (Array.isArray(dataset) ? dataset : [])
     .filter((record) => {
-      const h = record?.stats?.home?.[config.field];
-      const a = record?.stats?.away?.[config.field];
+      const h = valueOf(record?.stats, "home");
+      const a = valueOf(record?.stats, "away");
       return Number.isFinite(h) && Number.isFinite(a) && Number.isFinite(new Date(record.date).getTime());
     })
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -107,24 +115,26 @@ export function validateFamily({
       homeTeamId: match.homeTeamId,
       awayTeamId: match.awayTeamId,
       referenceDate: match.date,
-      line: targetLine
+      line: targetLine,
+      extract
     });
     if (!Number.isFinite(probability) || probability <= 0 || probability >= 1) continue;
 
-    const total = match.stats.home[config.field] + match.stats.away[config.field];
+    const total = valueOf(match.stats, "home") + valueOf(match.stats, "away");
     if (total === targetLine) continue;
 
     const outcome = total > targetLine ? 1 : 0;
     evaluated += 1;
     brierSum += (probability - outcome) ** 2;
     logLossSum += outcome === 1 ? -Math.log(probability) : -Math.log(1 - probability);
-    pairs.push({ p: probability, y: outcome });
+    pairs.push({ fixtureId: match.fixtureId ?? null, date: match.date, p: probability, y: outcome });
   }
 
   if (evaluated === 0) {
     return {
       family,
       line: targetLine,
+      settlement: profile ? { id: profile.id, label: profile.label } : null,
       status: "NO_VALIDADO",
       evaluated: 0,
       reasons: [`Sin predicciones fuera de muestra: se requieren al menos ${minPrior} partidos previos con el dato.`]
@@ -148,8 +158,10 @@ export function validateFamily({
   return {
     family,
     line: targetLine,
+    settlement: profile ? { id: profile.id, label: profile.label } : null,
     status,
     evaluated,
+    predictions: pairs,
     brier,
     logLoss,
     ece,

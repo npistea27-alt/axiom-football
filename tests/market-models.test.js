@@ -119,4 +119,8 @@ test("la confianza es insuficiente con muestra pequeña y alta con muestra ampli
 
   const medium = confidenceFor({ matches: 15, dispersion: 5, coverage: 0.95 });
   assert.equal(medium.level, "MEDIA");
+
+  const capped = confidenceFor({ matches: 20, dispersion: 5, coverage: 1 });
+  assert.equal(capped.level, "MEDIA", "con 20 partidos no se puede declarar confianza alta");
+  assert.ok(capped.reasons.some((reason) => /no puede ser ALTA/.test(reason)));
 });

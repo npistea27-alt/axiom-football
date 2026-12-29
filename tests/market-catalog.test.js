@@ -67,7 +67,7 @@ test("los goles no se usan como sustituto de corners ni tarjetas", () => {
   }
 });
 
-test("las probabilidades son válidas y la cuota justa es 1/p", () => {
+test("las probabilidades son válidas y la cuota justa descuenta la devolución", () => {
   const dataset = buildStatsDataset({ matches: 60 });
   const evaluation = evaluateMarkets({
     homeTeamId: 1,
@@ -80,11 +80,12 @@ test("las probabilidades son válidas y la cuota justa es 1/p", () => {
     for (const market of block.markets) {
       if (!market.available) continue;
       if (market.id === "result_double_chance") continue;
-      const total = market.probabilities.reduce((acc, entry) => acc + entry.probability, 0);
+      const total = market.probabilities.reduce((acc, entry) => acc + entry.probability, 0) + (market.push || 0);
       assert.ok(Math.abs(total - 1) < 1e-6, `${market.id} suma ${total}`);
       for (const entry of market.probabilities) {
         assert.ok(entry.probability > 0 && entry.probability < 1);
-        assert.ok(Math.abs(entry.fairOdds - 1 / entry.probability) < 1e-9);
+        assert.ok(Math.abs(entry.fairOdds - (1 - entry.push) / entry.probability) < 1e-9);
+        assert.ok(Math.abs(entry.probability + entry.push + entry.lose - 1) < 1e-9);
       }
     }
   }
@@ -148,7 +149,7 @@ test("las líneas son configurables y las inválidas no rompen", () => {
 
   const corners = family(evaluation, "CORNERS").markets.filter((market) => market.id.startsWith("corners_total_"));
   assert.deepEqual(corners.map((market) => market.line), [7.5]);
-  assert.deepEqual(DEFAULT_LINES.cornersTotal.length, 3, "las líneas por defecto no se mutan");
+  assert.deepEqual(DEFAULT_LINES.cornersTotal, [8.5, 9, 9.5, 10.5], "las líneas por defecto no se mutan");
 
   const invalid = evaluateMarkets({
     homeTeamId: 1,

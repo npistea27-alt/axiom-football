@@ -11,6 +11,7 @@ import { predictMatchDixonColes } from "./dixon-coles.js";
 import { getMatchHistoryInputs } from "./historical-store.js";
 import { statsCoverage } from "./match-stats-schema.js";
 import {
+  CARD_SETTLEMENT_PROFILES,
   MIN_MARKET_SAMPLE,
   confidenceFor,
   expectedValue,
@@ -20,6 +21,8 @@ import {
   negativeBinomialDistribution,
   overUnder,
   poissonDistribution,
+  resolveCardSettlement,
+  settleCards,
   teamStatRates,
   threeWayFromCounts
 } from "./market-models.js";
@@ -33,11 +36,13 @@ export const MARKET_FAMILIES = Object.freeze([
 ]);
 
 export const DEFAULT_LINES = Object.freeze({
-  cornersTotal: [8.5, 9.5, 10.5],
+  cornersTotal: [8.5, 9, 9.5, 10.5],
   cornersTeam: [4.5, 5.5],
+  cornersFirstHalf: [3.5, 4.5, 5.5],
   cornersHandicap: [-1.5, -0.5, 0.5, 1.5],
-  cardsTotal: [3.5, 4.5, 5.5],
+  cardsTotal: [3.5, 4, 4.5, 5.5],
   cardsTeam: [1.5, 2.5],
+  cardsFirstHalf: [1.5, 2.5],
   cardsHandicap: [-1.5, -0.5, 0.5, 1.5],
   yellowsTotal: [3.5, 4.5],
   redsTotal: [0.5],
@@ -91,58 +96,77 @@ function distributionFor(values, mean) {
   return { type: fit.type, mean: expected, dispersion: fit.dispersion, pmf };
 }
 
-function marketEntry({ id, family, label, probabilities, sample, model, confidence, reason = null, line = null }) {
-  if (!probabilities || probabilities.length === 0) {
-    return {
-      id,
-      family,
-      label,
-      line,
-      available: false,
-      reason: reason || "Datos insuficientes.",
-      probabilities: [],
-      sample,
-      model: model || "NONE",
-      confidence: confidence || { level: "INSUFICIENTE", score: 0, reasons: [reason || "Datos insuficientes."] },
-      userOdds: null,
-      expectedValue: null,
-      validation: { status: "NO_VALIDADO", note: "Sin validación fuera de muestra para esta familia." }
-    };
-  }
-
-  return {
+function marketEntry({
+  id,
+  family,
+  label,
+  probabilities,
+  sample,
+  model,
+  confidence,
+  reason = null,
+  line = null,
+  push = null,
+  settlement = null,
+  exclusive = true
+}) {
+  const base = {
     id,
     family,
     label,
     line,
-    available: true,
-    reason: null,
-    probabilities: probabilities.map((entry) => ({
-      label: entry.label,
-      probability: entry.probability,
-      fairOdds: fairOdds(entry.probability)
-    })),
     sample,
-    model,
-    confidence,
+    settlement,
+    exclusive,
+    push: Number.isFinite(push) ? push : null,
     userOdds: null,
     expectedValue: null,
     validation: { status: "NO_VALIDADO", note: "Sin validación fuera de muestra para esta familia." }
   };
+
+  if (!probabilities || probabilities.length === 0) {
+    return {
+      ...base,
+      available: false,
+      reason: reason || "Datos insuficientes.",
+      probabilities: [],
+      model: model || "NONE",
+      confidence: confidence || { level: "INSUFICIENTE", score: 0, reasons: [reason || "Datos insuficientes."] }
+    };
+  }
+
+  const selections = probabilities.map((entry) => {
+    const win = Math.min(1, Math.max(0, Number(entry.probability) || 0));
+    const refund = Math.min(1, Math.max(0, Number.isFinite(entry.push) ? entry.push : 0));
+    return {
+      label: entry.label,
+      probability: win,
+      push: refund,
+      lose: Math.max(0, 1 - win - refund),
+      fairOdds: fairOdds(win, refund)
+    };
+  });
+
+  return {
+    ...base,
+    available: true,
+    reason: null,
+    probabilities: selections,
+    push: Number.isFinite(push) ? push : selections[0]?.push ?? 0,
+    model,
+    confidence
+  };
 }
 
-function overUnderMarket({ id, family, label, line, pmf, sample, model, confidence }) {
-  const probabilities = overUnder(pmf, line);
-  if (!probabilities) {
-    return marketEntry({ id, family, label, line, probabilities: null, sample, model, confidence });
+function overUnderMarket({ id, family, label, line, pmf, sample, model, confidence, settlement = null }) {
+  const result = overUnder(pmf, line);
+  if (!result) {
+    return marketEntry({ id, family, label, line, probabilities: null, sample, model, confidence, settlement });
   }
   const entries = [];
-  if (probabilities.over > 0) entries.push({ label: `Más de ${line}`, probability: probabilities.over });
-  if (probabilities.under > 0) entries.push({ label: `Menos de ${line}`, probability: probabilities.under });
-  if (probabilities.push > 0.0001 && entries.length > 0) {
-    entries.push({ label: `Exacto ${line}`, probability: probabilities.push });
-  }
-  return marketEntry({ id, family, label, line, probabilities: entries, sample, model, confidence });
+  if (result.over > 0) entries.push({ label: `Más de ${line}`, probability: result.over, push: result.push });
+  if (result.under > 0) entries.push({ label: `Menos de ${line}`, probability: result.under, push: result.push });
+  return marketEntry({ id, family, label, line, probabilities: entries, sample, model, confidence, push: result.push, settlement });
 }
 
 function coverageRatio(coverage) {
@@ -213,7 +237,7 @@ function resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate
 
   const markets = [
     marketEntry({ id: "result_1x2", family: "RESULT", label: "Resultado final (1X2)", probabilities: threeWay, sample, model: "DIXON_COLES", confidence }),
-    marketEntry({ id: "result_double_chance", family: "RESULT", label: "Doble oportunidad", probabilities: doubleChance, sample, model: "DIXON_COLES", confidence })
+    marketEntry({ id: "result_double_chance", family: "RESULT", label: "Doble oportunidad", probabilities: doubleChance, sample, model: "DIXON_COLES", confidence, exclusive: false })
   ];
 
   if (Number.isFinite(p.over25)) {
@@ -319,10 +343,9 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
   for (const line of lines.cornersHandicap) {
     const handicap = handicapProbabilities(homeDistribution.pmf, awayDistribution.pmf, line);
     const entries = [];
-    if (handicap.home > 0) entries.push({ label: `Local ${line > 0 ? "+" : ""}${line}`, probability: handicap.home });
-    if (handicap.away > 0) entries.push({ label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: handicap.away });
-    if (handicap.push > 0.0001) entries.push({ label: "Push", probability: handicap.push });
-    markets.push(marketEntry({ id: `corners_handicap_${line}`, family: "CORNERS", label: `Handicap de corners ${line}`, line, probabilities: entries, sample, model, confidence }));
+    if (handicap.home > 0) entries.push({ label: `Local ${line > 0 ? "+" : ""}${line}`, probability: handicap.home, push: handicap.push });
+    if (handicap.away > 0) entries.push({ label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: handicap.away, push: handicap.push });
+    markets.push(marketEntry({ id: `corners_handicap_${line}`, family: "CORNERS", label: `Handicap de corners ${line}`, line, probabilities: entries, sample, model, confidence, push: handicap.push }));
   }
 
   const most = threeWayFromCounts(homeDistribution.pmf, awayDistribution.pmf);
@@ -345,7 +368,7 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
   const firstHalf = pairValues(records, (record, side) => record?.stats?.halves?.first?.[side]?.corners);
   if (firstHalf.total.length >= MIN_MARKET_SAMPLE) {
     const halfDistribution = distributionFor(firstHalf.total, null);
-    for (const line of lines.cornersTotal) {
+    for (const line of lines.cornersFirstHalf) {
       markets.push(
         overUnderMarket({ id: `corners_1h_${line}`, family: "CORNERS", label: `Corners 1ª parte ${line}`, line, pmf: halfDistribution.pmf, sample, model: halfDistribution.type, confidence })
       );
@@ -367,20 +390,29 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
   return familyBlock({ family: "CORNERS", label: "Corners", coverage: sample, markets });
 }
 
-function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines }) {
+function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines, settlement }) {
+  const profile = settlement || CARD_SETTLEMENT_PROFILES.STANDARD;
+  const settled = (stats, side) => settleCards(stats?.[side], profile);
+
+  const cards = pairValues(records, (record, side) => settled(record?.stats, side));
   const yellow = pairValues(records, (record, side) => record?.stats?.[side]?.yellowCards);
   const red = pairValues(records, (record, side) => record?.stats?.[side]?.redCards);
-  const totalCards = pairValues(records, (record, side) => {
-    const y = record?.stats?.[side]?.yellowCards;
-    const r = record?.stats?.[side]?.redCards;
-    return Number.isFinite(y) && Number.isFinite(r) ? y + r : null;
-  });
 
   const coverage = statsCoverage(records, ["yellowCards"]);
-  const priorHome = mean(yellow.home);
-  const priorAway = mean(yellow.away);
-  const homeRates = teamStatRates(dataset, { teamId: homeTeamId, field: "yellowCards", beforeDate: referenceDate, prior: priorHome });
-  const awayRates = teamStatRates(dataset, { teamId: awayTeamId, field: "yellowCards", beforeDate: referenceDate, prior: priorAway });
+  const homeRates = teamStatRates(dataset, {
+    teamId: homeTeamId,
+    field: "yellowCards",
+    beforeDate: referenceDate,
+    prior: mean(cards.home),
+    extract: settled
+  });
+  const awayRates = teamStatRates(dataset, {
+    teamId: awayTeamId,
+    field: "yellowCards",
+    beforeDate: referenceDate,
+    prior: mean(cards.away),
+    extract: settled
+  });
 
   const lambdaHome = Number.isFinite(homeRates.forMean) && Number.isFinite(awayRates.againstMean)
     ? (homeRates.forMean + awayRates.againstMean) / 2
@@ -394,15 +426,16 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
     total: coverage.matches,
     coverage: coverageRatio(coverage),
     home: homeRates.matches,
-    away: awayRates.matches
+    away: awayRates.matches,
+    settlement: { id: profile.id, label: profile.label }
   };
   const confidence = confidenceFor({
     matches: coverage.complete,
-    dispersion: totalCards.total.length >= MIN_MARKET_SAMPLE ? 1 : null,
+    dispersion: cards.total.length >= MIN_MARKET_SAMPLE ? 1 : null,
     coverage: coverageRatio(coverage)
   });
 
-  if (totalCards.total.length < MIN_MARKET_SAMPLE || !Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) {
+  if (cards.total.length < MIN_MARKET_SAMPLE || !Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) {
     return familyBlock({
       family: "CARDS",
       label: "Tarjetas",
@@ -411,55 +444,52 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
         marketEntry({
           id: "cards_total",
           family: "CARDS",
-          label: "Tarjetas totales",
+          label: `Tarjetas totales (${profile.label})`,
           probabilities: null,
           sample,
-          reason: `Datos insuficientes: ${totalCards.total.length} partidos con tarjetas (mínimo ${MIN_MARKET_SAMPLE}).`,
+          settlement: { id: profile.id, label: profile.label },
+          reason: `Datos insuficientes: ${cards.total.length} partidos con tarjetas (mínimo ${MIN_MARKET_SAMPLE}).`,
           confidence
         })
       ]
     });
   }
 
-  const totalDistribution = distributionFor(totalCards.total, lambdaHome + lambdaAway);
-  const homeDistribution = distributionFor(yellow.home, lambdaHome);
-  const awayDistribution = distributionFor(yellow.away, lambdaAway);
+  const totalDistribution = distributionFor(cards.total, lambdaHome + lambdaAway);
+  const homeDistribution = distributionFor(cards.home, lambdaHome);
+  const awayDistribution = distributionFor(cards.away, lambdaAway);
   const yellowDistribution = distributionFor(yellow.total, null);
   const redDistribution = distributionFor(red.total, null);
   const model = totalDistribution.type;
+  const settlementMeta = { id: profile.id, label: profile.label };
   const markets = [];
 
   for (const line of lines.cardsTotal) {
-    markets.push(overUnderMarket({ id: `cards_total_${line}`, family: "CARDS", label: `Tarjetas totales ${line}`, line, pmf: totalDistribution.pmf, sample, model, confidence }));
+    markets.push(overUnderMarket({ id: `cards_total_${line}`, family: "CARDS", label: `Tarjetas totales ${line} (${profile.label})`, line, pmf: totalDistribution.pmf, sample, model, confidence, settlement: settlementMeta }));
   }
   for (const line of lines.yellowsTotal) {
-    markets.push(overUnderMarket({ id: `cards_yellow_${line}`, family: "CARDS", label: `Amarillas totales ${line}`, line, pmf: yellowDistribution.pmf, sample, model, confidence }));
+    markets.push(overUnderMarket({ id: `cards_yellow_${line}`, family: "CARDS", label: `Amarillas totales ${line}`, line, pmf: yellowDistribution.pmf, sample, model, confidence, settlement: { id: "YELLOW_ONLY", label: "Solo amarillas" } }));
   }
   for (const line of lines.redsTotal) {
-    markets.push(overUnderMarket({ id: `cards_red_${line}`, family: "CARDS", label: `Rojas totales ${line}`, line, pmf: redDistribution.pmf, sample, model, confidence }));
+    markets.push(overUnderMarket({ id: `cards_red_${line}`, family: "CARDS", label: `Rojas totales ${line}`, line, pmf: redDistribution.pmf, sample, model, confidence, settlement: { id: "RED_ONLY", label: "Solo rojas" } }));
   }
   for (const line of lines.cardsTeam) {
-    markets.push(overUnderMarket({ id: `cards_home_${line}`, family: "CARDS", label: `Tarjetas del local ${line}`, line, pmf: homeDistribution.pmf, sample, model, confidence }));
-    markets.push(overUnderMarket({ id: `cards_away_${line}`, family: "CARDS", label: `Tarjetas del visitante ${line}`, line, pmf: awayDistribution.pmf, sample, model, confidence }));
+    markets.push(overUnderMarket({ id: `cards_home_${line}`, family: "CARDS", label: `Tarjetas del local ${line} (${profile.label})`, line, pmf: homeDistribution.pmf, sample, model, confidence, settlement: settlementMeta }));
+    markets.push(overUnderMarket({ id: `cards_away_${line}`, family: "CARDS", label: `Tarjetas del visitante ${line} (${profile.label})`, line, pmf: awayDistribution.pmf, sample, model, confidence, settlement: settlementMeta }));
   }
   for (const line of lines.cardsHandicap) {
     const handicap = handicapProbabilities(homeDistribution.pmf, awayDistribution.pmf, line);
     const entries = [];
-    if (handicap.home > 0) entries.push({ label: `Local ${line > 0 ? "+" : ""}${line}`, probability: handicap.home });
-    if (handicap.away > 0) entries.push({ label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: handicap.away });
-    if (handicap.push > 0.0001) entries.push({ label: "Push", probability: handicap.push });
-    markets.push(marketEntry({ id: `cards_handicap_${line}`, family: "CARDS", label: `Handicap de tarjetas ${line}`, line, probabilities: entries, sample, model, confidence }));
+    if (handicap.home > 0) entries.push({ label: `Local ${line > 0 ? "+" : ""}${line}`, probability: handicap.home, push: handicap.push });
+    if (handicap.away > 0) entries.push({ label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: handicap.away, push: handicap.push });
+    markets.push(marketEntry({ id: `cards_handicap_${line}`, family: "CARDS", label: `Handicap de tarjetas ${line} (${profile.label})`, line, probabilities: entries, sample, model, confidence, push: handicap.push, settlement: settlementMeta }));
   }
 
-  const firstHalf = pairValues(records, (record, side) => {
-    const y = record?.stats?.halves?.first?.[side]?.yellowCards;
-    const r = record?.stats?.halves?.first?.[side]?.redCards;
-    return Number.isFinite(y) && Number.isFinite(r) ? y + r : null;
-  });
+  const firstHalf = pairValues(records, (record, side) => settled(record?.stats?.halves?.first, side));
   if (firstHalf.total.length >= MIN_MARKET_SAMPLE) {
     const halfDistribution = distributionFor(firstHalf.total, null);
-    for (const line of lines.cardsTotal) {
-      markets.push(overUnderMarket({ id: `cards_1h_${line}`, family: "CARDS", label: `Tarjetas 1ª parte ${line}`, line, pmf: halfDistribution.pmf, sample, model: halfDistribution.type, confidence }));
+    for (const line of lines.cardsFirstHalf) {
+      markets.push(overUnderMarket({ id: `cards_1h_${line}`, family: "CARDS", label: `Tarjetas 1ª parte ${line} (${profile.label})`, line, pmf: halfDistribution.pmf, sample, model: halfDistribution.type, confidence, settlement: settlementMeta }));
     }
   } else {
     markets.push(
@@ -469,6 +499,7 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
         label: "Tarjetas por mitades",
         probabilities: null,
         sample,
+        settlement: settlementMeta,
         reason: "Datos insuficientes: no hay tarjetas por mitad en los históricos.",
         confidence
       })
@@ -638,20 +669,32 @@ export function evaluateMarkets({
   referenceDate,
   dataset = [],
   lines = {},
-  odds = null
+  odds = null,
+  cardSettlement = "STANDARD"
 } = {}) {
   const mergedLines = { ...DEFAULT_LINES, ...lines };
   const records = before(dataset, referenceDate);
+  const settlementProfile = resolveCardSettlement(cardSettlement);
 
   const families = [
     resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate }),
     cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
-    cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
+    cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines, settlement: settlementProfile }),
     shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines: mergedLines }),
     playersFamily({ records, homeTeamId, awayTeamId, lines: mergedLines })
   ];
 
-  const result = { referenceDate, families, summary: { available: 0, total: 0, insufficient: 0 } };
+  const result = {
+    referenceDate,
+    cardSettlement: {
+      requested: String(cardSettlement ?? "STANDARD"),
+      applied: settlementProfile.id,
+      label: settlementProfile.label,
+      fallback: String(cardSettlement ?? "STANDARD").toUpperCase() !== settlementProfile.id
+    },
+    families,
+    summary: { available: 0, total: 0, insufficient: 0 }
+  };
   for (const family of families) {
     result.summary.available += family.summary.available;
     result.summary.total += family.summary.total;
@@ -680,7 +723,7 @@ export function applyOdds(evaluation, odds) {
         return {
           ...selection,
           userOdds,
-          expectedValue: expectedValue(selection.probability, userOdds)
+          expectedValue: expectedValue(selection.probability, userOdds, selection.push)
         };
       });
       market.probabilities = selections;

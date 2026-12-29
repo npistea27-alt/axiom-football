@@ -1166,6 +1166,12 @@ function resolveTeamId(value, dataset) {
   return null;
 }
 
+function marketEv(probability, odds, push = 0) {
+  if (!Number.isFinite(probability) || probability <= 0) return null;
+  if (!Number.isFinite(odds) || odds <= 1) return null;
+  return probability * odds - (1 - (Number.isFinite(push) ? push : 0));
+}
+
 function confidenceBadge(confidence) {
   const level = String(confidence?.level || "INSUFICIENTE").toLowerCase();
   return `<span class="confidence-badge level-${esc(level)}">${esc(level.toUpperCase())}</span>`;
@@ -1176,15 +1182,20 @@ function renderMarketCard(market) {
     return `<article class="market-result-card is-insufficient">
       <div class="market-result-head"><b>${esc(market.label)}</b><span class="tag warning">DATOS INSUFICIENTES</span></div>
       <p>${esc(market.reason || "Datos insuficientes.")}</p>
+      <p class="market-no-recommendation">No evaluable: no es una recomendación ni se le puede asignar valor esperado.</p>
     </article>`;
   }
 
   const rows = market.probabilities.map((selection, index) => {
     const odds = Number(selection.userOdds);
-    const ev = Number.isFinite(odds) && odds > 1 ? selection.probability * odds - 1 : null;
+    const refund = Number.isFinite(selection.push) ? selection.push : 0;
+    const ev = marketEv(selection.probability, odds, refund);
+    const refundNote = refund > 0.0001
+      ? `<small class="market-push">devolución ${(refund * 100).toFixed(1)}%</small>`
+      : "";
     return `<tr>
       <td>${esc(selection.label)}</td>
-      <td>${(selection.probability * 100).toFixed(1)}%</td>
+      <td>${(selection.probability * 100).toFixed(1)}%${refundNote}</td>
       <td>${Number.isFinite(selection.fairOdds) ? selection.fairOdds.toFixed(2) : "—"}</td>
       <td><input type="number" min="1.01" step="0.01" class="market-odds-input" data-market="${esc(market.id)}" data-index="${index}" value="${Number.isFinite(odds) && odds > 1 ? odds : ""}" placeholder="cuota"></td>
       <td class="market-ev ${ev === null ? "" : ev > 0 ? "ev-positive" : "ev-negative"}">${ev === null ? "—" : `${(ev * 100).toFixed(1)}%`}</td>
@@ -1259,6 +1270,7 @@ $("#stat-markets-form")?.addEventListener("submit", (event) => {
     ? new Date(`${referenceInput}T23:59:59.999Z`).toISOString()
     : new Date().toISOString();
   const leagueValue = Number($("#stat-markets-league")?.value);
+  const settlement = $("#stat-markets-settlement")?.value || "STANDARD";
 
   try {
     statMarketsEvaluation = markets.evaluateMarkets({
@@ -1266,7 +1278,8 @@ $("#stat-markets-form")?.addEventListener("submit", (event) => {
       awayTeamId,
       leagueId: Number.isFinite(leagueValue) && leagueValue > 0 ? leagueValue : null,
       referenceDate,
-      dataset
+      dataset,
+      cardSettlement: settlement
     });
   } catch (error) {
     statMarketsEvaluation = null;
@@ -1275,7 +1288,10 @@ $("#stat-markets-form")?.addEventListener("submit", (event) => {
   }
 
   const summary = statMarketsEvaluation.summary;
-  $("#stat-markets-status").textContent = `Evaluación lista: ${summary.available} mercados con datos, ${summary.insufficient} con datos insuficientes. Referencia: ${referenceDate.slice(0, 10)}.`;
+  const settlementNote = statMarketsEvaluation.cardSettlement?.applied
+    ? ` Tarjetas: ${statMarketsEvaluation.cardSettlement.label}.`
+    : "";
+  $("#stat-markets-status").textContent = `Evaluación lista: ${summary.available} mercados con datos, ${summary.insufficient} con datos insuficientes.${settlementNote} Referencia: ${referenceDate.slice(0, 10)}.`;
   renderMarketTabs();
   renderMarketResults();
 });
@@ -1298,7 +1314,7 @@ $("#stat-markets-results")?.addEventListener("input", (event) => {
 
   const odds = Number(input.value);
   selection.userOdds = Number.isFinite(odds) && odds > 1 ? odds : null;
-  const ev = selection.userOdds ? selection.probability * selection.userOdds - 1 : null;
+  const ev = marketEv(selection.probability, selection.userOdds, selection.push);
   const cell = input.closest("tr")?.querySelector(".market-ev");
   if (cell) {
     cell.textContent = ev === null ? "—" : `${(ev * 100).toFixed(1)}%`;
@@ -1313,7 +1329,11 @@ $("#stat-markets-results")?.addEventListener("click", (event) => {
   const output = $("#stat-markets-validation");
   if (!output || !markets?.validateFamily) return;
 
-  const result = markets.validateFamily({ dataset: readHistoricalDataset(), family: statMarketsFamily });
+  const result = markets.validateFamily({
+    dataset: readHistoricalDataset(),
+    family: statMarketsFamily,
+    cardSettlement: $("#stat-markets-settlement")?.value || "STANDARD"
+  });
   const metrics = [
     `${result.evaluated ?? 0} predicciones fuera de muestra`,
     Number.isFinite(result.brier) ? `Brier ${result.brier.toFixed(4)}` : "Brier N/D",

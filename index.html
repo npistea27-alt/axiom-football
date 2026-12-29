@@ -138,12 +138,19 @@
         </section>
         <section class="panel manual-analysis-panel" aria-labelledby="stat-markets-title">
           <div class="panel-head"><div><div class="eyebrow">MOTOR POR FAMILIAS</div><h3 id="stat-markets-title">Mercados estadísticos</h3></div><span class="tag warning">NO VALIDADO</span></div>
-          <p class="subtle">Corners, tarjetas, tiros, faltas y jugadores se evalúan con sus propios datos y su propio modelo. Si una familia no tiene muestra suficiente se muestra «Datos insuficientes»; nunca se deriva de los goles.</p>
+          <p class="subtle">Corners, tarjetas, tiros, faltas y jugadores se evalúan con sus propios datos y su propio modelo. Si una familia no tiene muestra suficiente se muestra «Datos insuficientes» y no se convierte en recomendación; nunca se deriva de los goles. Las líneas enteras incluyen devolución: la cuota justa es (1 − devolución) / probabilidad.</p>
           <form id="stat-markets-form" class="form-grid">
             <label>Equipo local (ID o nombre)<input id="stat-markets-home" required maxlength="60" placeholder="Ej. 50"></label>
             <label>Equipo visitante (ID o nombre)<input id="stat-markets-away" required maxlength="60" placeholder="Ej. 49"></label>
             <label>Liga (opcional)<input id="stat-markets-league" type="number" min="1" max="999" step="1" placeholder="39"></label>
             <label>Fecha de referencia<input id="stat-markets-reference" type="date"></label>
+            <label>Liquidación de tarjetas
+              <select id="stat-markets-settlement">
+                <option value="STANDARD" selected>Amarilla 1 · roja 1</option>
+                <option value="RED_DOUBLE">Amarilla 1 · roja 2</option>
+                <option value="YELLOW_ONLY">Solo amarillas</option>
+              </select>
+            </label>
             <div class="form-actions wide"><button class="primary-btn" type="submit">Evaluar mercados <span>→</span></button></div>
           </form>
           <p id="stat-markets-status" class="historical-import-status" aria-live="polite">Sin evaluación. Los históricos deben incluir estadísticas de corners, tarjetas o tiros.</p>
@@ -278,6 +285,7 @@
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
     import { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance } from "./engine/manual-import.js";
     import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
+    import { CARD_SETTLEMENT_PROFILES } from "./engine/market-models.js";
     import { validateFamily } from "./engine/family-validation.js";
     import { createBrowserDatasetStore } from "./engine/dataset-store.js";
     import { runWalkForwardBacktest } from "./engine/backtest.js";
@@ -289,7 +297,7 @@
     window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics, parseOddsLines, compareOdds, computeTeamRatings, attachOpponentStrength };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.AXIOM_IMPORT = { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance, createBrowserDatasetStore };
-    window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets, validateFamily };
+    window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));

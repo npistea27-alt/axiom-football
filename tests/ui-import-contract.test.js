@@ -28,6 +28,7 @@ const REQUIRED_IDS = [
   "historical-stats-confirm-btn",
   "historical-stats-preview",
   "stat-markets-form",
+  "stat-markets-settlement",
   "stat-markets-home",
   "stat-markets-away",
   "stat-markets-league",
@@ -83,7 +84,7 @@ test("el motor de importación no hace llamadas de red", () => {
 });
 
 test("el service worker cachea los módulos nuevos y sube la versión", () => {
-  assert.match(sw, /axiom-football-shell-v12/);
+  assert.match(sw, /axiom-football-shell-v13/);
   for (const file of [
     "./engine/manual-import.js",
     "./engine/dataset-store.js",
@@ -116,4 +117,13 @@ test("el motor de mercados no hace llamadas de red", () => {
     assert.doesNotMatch(source, /\bfetch\s*\(/);
     assert.doesNotMatch(source, /api-sports\.io/);
   }
+});
+
+test("el panel declara la devolución y el perfil de tarjetas", () => {
+  assert.match(html, /value="RED_DOUBLE"/);
+  assert.match(html, /value="YELLOW_ONLY"/);
+  assert.match(app, /function marketEv\(probability, odds, push = 0\)/);
+  assert.match(app, /devolución/);
+  assert.match(app, /no es una recomendación/);
+  assert.match(app, /cardSettlement: settlement/);
 });

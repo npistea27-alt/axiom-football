@@ -89,13 +89,61 @@ asistencias, tarjetas, faltas cometidas/recibidas, fueras de juego).
 
 Cada mercado devuelve:
 
-- `probabilities[]`: etiqueta, probabilidad y **cuota justa** (`1 / p`).
+- `probabilities[]`: etiqueta, probabilidad de ganar, probabilidad de
+  devolución (`push`), probabilidad de perder y **cuota justa**.
+- `push`: probabilidad de devolución del mercado (0 en líneas .5).
 - `userOdds`: cuota introducida por el usuario (opcional).
-- `expectedValue`: `p × cuota − 1` cuando hay cuota válida.
+- `expectedValue`: `p × cuota − (1 − push)` cuando hay cuota válida.
 - `sample`: partidos con el dato, cobertura y muestra por equipo.
 - `confidence`: `INSUFICIENTE`, `BAJA`, `MEDIA` o `ALTA`, con motivos.
 - `validation`: siempre `NO_VALIDADO` hasta que exista validación fuera de
   muestra con datos reales.
+- `exclusive`: `false` en doble oportunidad, porque sus selecciones se solapan.
+
+### Devolución (push)
+
+En una línea entera (`9` corners) el resultado puede empatar exactamente con la
+línea. Esa masa no gana ni pierde: se devuelve la apuesta. Por eso el motor
+separa tres probabilidades por selección y no renormaliza a dos:
+
+```
+p_ganar + p_devolver + p_perder = 1
+cuota_justa = (1 − p_devolver) / p_ganar
+EV(cuota)   = p_ganar × cuota − (1 − p_devolver)
+```
+
+Con `p_devolver = 0` las fórmulas vuelven a `1 / p` y `p × cuota − 1`. En una
+línea .5 nunca hay devolución.
+
+La devolución no se publica como una selección apostable: aparece como nota en
+cada selección («devolución X%»). Antes se generaba una entrada «Exacto 9» con
+cuota justa `1 / p_devolver`, que era un mercado inexistente; se eliminó.
+
+## Liquidación de tarjetas
+
+El mismo dato se liquida distinto según la casa. El motor no elige por ti:
+`evaluateMarkets({ cardSettlement })` acepta un perfil y lo aplica igual en el
+total, en el mercado por equipo, en las mitades y en la validación.
+
+| Perfil | Regla | Uso |
+|---|---|---|
+| `STANDARD` (por defecto) | amarilla = 1, roja = 1 | mercado habitual |
+| `RED_DOUBLE` | amarilla = 1, roja = 2 | casas que puntúan doble la roja |
+| `YELLOW_ONLY` | solo amarillas | mercados que excluyen rojas |
+
+Reglas explícitas:
+
+- Amarillas y rojas también se publican como mercados separados
+  (`cards_yellow_*`, `cards_red_*`) con su propia regla declarada; no se mezclan
+  con el total liquidado.
+- Una roja ausente en el archivo se cuenta como 0 y el mercado lo declara; sin
+  amarillas no hay dato y el mercado queda insuficiente.
+- Una segunda amarilla que el proveedor reporte como amarilla + roja se cuenta
+  según el perfil elegido: AXIOM no adivina si la casa la trata como expulsión
+  directa. Si tu casa usa otra regla, añade un perfil en
+  `CARD_SETTLEMENT_PROFILES` y pásalo como `cardSettlement`.
+- Un perfil desconocido cae en `STANDARD` y la evaluación lo marca con
+  `cardSettlement.fallback = true`.
 
 ## Validación por familia
 
@@ -107,6 +155,22 @@ tienen el dato:
 - Exige ≥ 150 predicciones y umbrales de Brier ≤ 0.24 y ECE ≤ 0.08.
 - Aun cumpliéndolos, el estado máximo es `PENDIENTE_REVISION`; nunca
   `VALIDADO`.
+- Devuelve `predictions[]` (partido, probabilidad y resultado) para auditar el
+  walk-forward.
+
+## Garantías verificadas por pruebas
+
+`tests/market-integrity.test.js` y `tests/market-push.test.js` comprueban:
+
+- Todo mercado exclusivo reparte exactamente 1 entre ganar + devolver.
+- La doble oportunidad se declara no exclusiva (suma 2 por diseño).
+- Cambiar goles no altera corners, tarjetas, tiros ni jugadores; cambiar
+  corners no altera tarjetas ni tiros; cambiar tarjetas no altera corners ni
+  tiros.
+- Un partido posterior a la fecha de referencia no cambia ninguna probabilidad.
+- La validación no usa el resultado que intenta predecir.
+- Sin estadísticas no hay mercado disponible ni valor esperado, y una
+  cobertura baja impide la confianza `ALTA` con el motivo escrito.
 
 ## Límites conocidos
 
