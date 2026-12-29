@@ -596,17 +596,22 @@ function shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
   const onTarget = pairValues(records, (record, side) => record?.stats?.[side]?.shotsOnTarget);
   const fouls = pairValues(records, (record, side) => record?.stats?.[side]?.fouls);
   const offsides = pairValues(records, (record, side) => record?.stats?.[side]?.offsides);
-  const coverage = statsCoverage(records, ["shotsTotal"]);
-
-  const sample = {
-    matches: coverage.complete,
-    total: coverage.matches,
-    coverage: coverageRatio(coverage)
+  const coverageFor = (field) => {
+    const coverage = statsCoverage(records, [field]);
+    return {
+      matches: coverage.complete,
+      total: coverage.matches,
+      coverage: coverageRatio(coverage)
+    };
   };
-  const confidence = confidenceFor({ matches: coverage.complete, dispersion: 1, coverage: coverageRatio(coverage) });
+  const shotsSample = coverageFor("shotsTotal");
+  const sampleFor = (sample) =>
+    confidenceFor({ matches: sample.matches, dispersion: 1, coverage: sample.coverage });
   const markets = [];
 
-  const build = ({ id, label, values, lines: lineSet }) => {
+  const build = ({ id, label, field, values, lines: lineSet }) => {
+    const sample = coverageFor(field);
+    const confidence = sampleFor(sample);
     if (values.total.length < MIN_MARKET_SAMPLE) {
       markets.push(
         marketEntry({ id, family: "SHOTS", label, probabilities: null, sample, reason: `Datos insuficientes: ${values.total.length} partidos con el dato.`, confidence })
@@ -625,15 +630,17 @@ function shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
     }
   };
 
-  build({ id: "shots_total", label: "Tiros totales", values: shots, lines: lines.shotsTotal });
-  build({ id: "shots_on_target", label: "Tiros a puerta", values: onTarget, lines: lines.shotsOnTarget });
-  build({ id: "fouls_total", label: "Faltas totales", values: fouls, lines: lines.foulsTotal });
-  build({ id: "offsides_total", label: "Fueras de juego", values: offsides, lines: lines.offsidesTotal });
+  build({ id: "shots_total", label: "Tiros totales", field: "shotsTotal", values: shots, lines: lines.shotsTotal });
+  build({ id: "shots_on_target", label: "Tiros a puerta", field: "shotsOnTarget", values: onTarget, lines: lines.shotsOnTarget });
+  build({ id: "fouls_total", label: "Faltas totales", field: "fouls", values: fouls, lines: lines.foulsTotal });
+  build({ id: "offsides_total", label: "Fueras de juego", field: "offsides", values: offsides, lines: lines.offsidesTotal });
 
   const homeShots = teamStatRates(dataset, { teamId: homeTeamId, field: "shotsTotal", beforeDate: referenceDate, prior: mean(shots.home) });
   const awayShots = teamStatRates(dataset, { teamId: awayTeamId, field: "shotsTotal", beforeDate: referenceDate, prior: mean(shots.away) });
   const teamShotMarket = (side, rates, values) => {
     if (!Number.isFinite(rates.forMean) || rates.matches < MIN_MARKET_SAMPLE) return;
+    const sample = shotsSample;
+    const confidence = sampleFor(sample);
     const distribution = distributionFor(values, rates.forMean);
     if (!distribution) {
       markets.push(marketEntry({ id: `shots_${side}`, family: "SHOTS", label: `Tiros del ${side === "home" ? "local" : "visitante"}`, probabilities: null, sample, reason: "Datos insuficientes: la media observada es cero.", confidence }));
@@ -646,7 +653,10 @@ function shotsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
   teamShotMarket("home", homeShots, shots.home);
   teamShotMarket("away", awayShots, shots.away);
 
-  return familyBlock({ family: "SHOTS", label: "Tiros y estadísticas", coverage: sample, markets });
+  const best = [shotsSample, coverageFor("shotsOnTarget"), coverageFor("fouls"), coverageFor("offsides")]
+    .reduce((top, entry) => (entry.matches > top.matches ? entry : top), shotsSample);
+
+  return familyBlock({ family: "SHOTS", label: "Tiros y estadísticas", coverage: best, markets });
 }
 
 function playersFamily({ records, homeTeamId, awayTeamId, lines }) {

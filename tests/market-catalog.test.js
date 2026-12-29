@@ -247,3 +247,43 @@ test("una muestra con medias cero no rompe el informe", () => {
     assert.ok(market.reason, `${market.id} debe explicar por qué no se publica`);
   }
 });
+
+test("cada mercado de tiros informa la cobertura de su propio dato", () => {
+  const records = [];
+  for (let index = 0; index < 10; index += 1) {
+    records.push({
+      fixtureId: 9000 + index,
+      date: `2026-01-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+      leagueId: 39,
+      season: 2026,
+      dataSource: "REAL",
+      status: "FT",
+      homeTeamId: 1,
+      awayTeamId: 2,
+      homeGoals: 1,
+      awayGoals: 1,
+      stats: {
+        // sin shotsTotal: solo tiros a puerta y faltas
+        home: { shotsOnTarget: 5, fouls: 11 },
+        away: { shotsOnTarget: 4, fouls: 12 }
+      }
+    });
+  }
+
+  const catalog = evaluateMarkets({
+    records,
+    dataset: records,
+    homeTeamId: 1,
+    awayTeamId: 2,
+    referenceDate: "2026-06-01T00:00:00.000Z"
+  });
+  const shots = catalog.families.find((family) => family.id === "SHOTS");
+  const onTarget = shots.markets.find((market) => market.id.startsWith("shots_on_target_"));
+  const total = shots.markets.find((market) => market.id === "shots_total");
+
+  assert.equal(total.available, false);
+  assert.equal(onTarget.available, true);
+  assert.equal(onTarget.sample.matches, 10);
+  assert.equal(onTarget.sample.coverage, 1);
+  assert.ok(onTarget.confidence.level !== "INSUFICIENTE");
+});

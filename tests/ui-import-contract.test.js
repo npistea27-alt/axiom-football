@@ -188,3 +188,19 @@ test("el informe ofrece copia con trazabilidad y el shell precarga el exportador
   assert.match(sw, /report-export\.js/, "el service worker debe precargar el exportador");
   assert.match(html, /reportToMarkdown/, "index.html debe exponer el exportador");
 });
+
+test("el informe se puede guardar y aparece en el Historial", () => {
+  assert.match(app, /data-report-action="save"/);
+  assert.match(html, /id="report-log-list"/);
+  assert.match(html, /id="h-reports"/);
+  assert.match(html, /window\.AXIOM_REPORT_LOG = \{ appendSnapshot, snapshotFromReport, summarizeSnapshots \}/);
+  assert.match(app, /axiom-football-report-log-v1/);
+  assert.match(app, /function saveMatchReport\(/);
+  assert.match(app, /function renderReportLog\(/);
+  assert.match(app, /data-report-log-delete/);
+});
+
+test("el service worker precarga el registro de informes", () => {
+  assert.match(sw, /\.\/engine\/report-log\.js/);
+  assert.match(sw, /axiom-football-shell-v20/);
+});

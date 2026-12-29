@@ -234,10 +234,16 @@
       <section class="view" id="view-historial">
         <div class="section-heading"><div><div class="eyebrow">AUDITORÍA Y CALIBRACIÓN</div><h3>Historial de análisis</h3></div></div>
         <div class="metric-grid history-metrics">
-          <article class="metric"><span>REGISTROS DE SEGUIMIENTO</span><strong id="h-count">0</strong><small>Análisis y apuestas guardados aquí</small></article>
+          <article class="metric"><span>REGISTROS DE SEGUIMIENTO</span><strong id="h-count">0</strong><small>Apuestas y análisis guardados aquí</small></article>
+          <article class="metric"><span>INFORMES GUARDADOS</span><strong id="h-reports">0</strong><small>Fotos del modelo con su procedencia</small></article>
           <article class="metric"><span>APUESTAS CONFIRMADAS</span><strong id="h-confirmed">0</strong><small>Declaradas por el usuario</small></article>
           <article class="metric"><span>RESULTADOS LIQUIDADOS</span><strong>—</strong><small>Sin feed de resultados</small></article>
           <article class="metric"><span>ROI / CALIBRACIÓN</span><strong>—</strong><small>No calculable todavía</small></article>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><div class="eyebrow">TRAZABILIDAD</div><h3>Informes guardados</h3></div><span class="tag neutral" id="h-reports-tag">SIN INFORMES</span></div>
+          <p class="subtle tiny">Cada foto guarda equipos, kickoff, procedencia, manifiesto y los mercados publicados con su probabilidad y cuota justa. Sin resultados verificados no se calcula ROI ni calibración.</p>
+          <div id="report-log-list" class="record-list"></div>
         </div>
         <div class="empty-state"><div class="empty-icon">▤</div><h3>Auditoría preparada</h3><p>La capa de datos conservará detalle durante 72 horas tras liquidación y agregados móviles de hasta 90 días. Los indicadores solo se calcularán con resultados y cuotas verificadas.</p></div>
       </section>
@@ -323,6 +329,7 @@
     import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
     import { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS } from "./engine/match-report.js";
     import { reportToMarkdown } from "./engine/report-export.js";
+    import { appendSnapshot, snapshotFromReport, summarizeSnapshots } from "./engine/report-log.js";
     import { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc } from "./engine/time-zone.js";
     import { validateFamily } from "./engine/family-validation.js";
     import { createBrowserDatasetStore } from "./engine/dataset-store.js";
@@ -338,6 +345,7 @@
     window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
     window.AXIOM_REPORT = { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS };
     window.AXIOM_REPORT_EXPORT = { reportToMarkdown };
+    window.AXIOM_REPORT_LOG = { appendSnapshot, snapshotFromReport, summarizeSnapshots };
     window.AXIOM_TIME = { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc };
     window.AXIOM_LEAGUES = { LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel };
     window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };

@@ -153,3 +153,9 @@ test("el Historial no llama predicciones a los registros de seguimiento", () => 
   assert.match(html, /REGISTROS DE SEGUIMIENTO/);
   assert.match(html, /id="h-count"/);
 });
+
+test("el estado de importación no contradice el resumen de históricos", () => {
+  const app = readFileSync(join(ROOT, "app.js"), "utf8");
+  assert.match(app, /partidos en este dispositivo/);
+  assert.match(app, /Sin históricos importados\. Se guardan solo en este dispositivo\./);
+});

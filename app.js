@@ -93,6 +93,7 @@ $("#date-label").textContent = new Intl.DateTimeFormat("es-CO", {
 }).format(new Date()).toUpperCase() + " · COLOMBIA";
 
 const KEY = "axiom-football-user-records-v1";
+const REPORT_LOG_KEY = "axiom-football-report-log-v1";
 
 function makeRecordId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -262,6 +263,82 @@ function renderHistory() {
   const a = readBets();
   $("#h-count").textContent = a.length;
   $("#h-confirmed").textContent = a.filter((x) => x.status === "confirmada").length;
+  renderReportLog();
+}
+
+function readReportLog() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REPORT_LOG_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeReportLog(list) {
+  try {
+    localStorage.setItem(REPORT_LOG_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    setMatchReportStatus("No se pudo guardar el informe en este navegador.", "warning");
+    return false;
+  }
+}
+
+function saveMatchReport() {
+  const logApi = window.AXIOM_REPORT_LOG;
+  if (!lastMatchReport || !logApi?.snapshotFromReport) {
+    setMatchReportStatus("Genera un informe antes de guardarlo.", "warning");
+    return;
+  }
+  const snapshot = logApi.snapshotFromReport(lastMatchReport.report, {
+    competition: lastMatchReport.competition
+  });
+  const next = logApi.appendSnapshot(readReportLog(), snapshot);
+  if (!writeReportLog(next)) return;
+  renderReportLog();
+  setMatchReportStatus(
+    `Informe guardado con ${snapshot.markets.length} mercados publicados y su procedencia.`,
+    "ok"
+  );
+}
+
+function deleteReportSnapshot(id) {
+  const next = readReportLog().filter((entry) => entry?.id !== id);
+  if (writeReportLog(next)) renderReportLog();
+}
+
+function renderReportLog() {
+  const list = readReportLog();
+  const summary = window.AXIOM_REPORT_LOG?.summarizeSnapshots?.(list) ?? { total: list.length, families: [] };
+  const count = $("#h-reports");
+  if (count) count.textContent = summary.total;
+  const tag = $("#h-reports-tag");
+  if (tag) {
+    tag.textContent = summary.total ? `${summary.total} · ${summary.families.length} familias` : "SIN INFORMES";
+    tag.className = summary.total ? "tag neutral" : "tag neutral";
+  }
+  const container = $("#report-log-list");
+  if (!container) return;
+  if (list.length === 0) {
+    container.innerHTML = '<p class="subtle tiny">Aún no has guardado informes. Genera uno en Partidos y pulsa «Guardar informe».</p>';
+    return;
+  }
+  container.innerHTML = list
+    .map((entry) => {
+      const checksum = entry.manifest?.checksum ? entry.manifest.checksum.slice(0, 16) : "sin manifiesto";
+      const kickoff = entry.kickoff ? String(entry.kickoff).replace("T", " ").slice(0, 16) : "—";
+      const families = [...new Set((entry.markets ?? []).map((market) => market.familyId))].join(" · ") || "sin mercados";
+      return `<article class="record">
+        <div>
+          <b>${esc(entry.teams?.home?.name ?? "—")} vs ${esc(entry.teams?.away?.name ?? "—")}</b>
+          <small>${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(kickoff)} · ${entry.markets?.length ?? 0} mercados · ${esc(families)}</small>
+          <small>${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)} · guardado ${esc(String(entry.savedAt).slice(0, 16).replace("T", " "))}</small>
+        </div>
+        <button type="button" data-report-log-delete="${esc(entry.id)}" aria-label="Quitar informe">Quitar</button>
+      </article>`;
+    })
+    .join("");
 }
 
 function setConnectionPill(text, tone = "") {
@@ -933,10 +1010,15 @@ function renderHistoricalSummary() {
   const records = readHistoricalDataset();
   if (!summaryEl || !integrityEl) return;
 
+  const statusEl = $("#historical-import-status");
   if (records.length === 0) {
     summaryEl.innerHTML = '<p class="historical-empty">Sin históricos guardados en este dispositivo.</p>';
     integrityEl.innerHTML = "";
+    if (statusEl) statusEl.textContent = "Sin históricos importados. Se guardan solo en este dispositivo.";
     return;
+  }
+  if (statusEl) {
+    statusEl.textContent = `${records.length} partidos en este dispositivo (${records.length === 1 ? "1 registro" : "importación local"}).`;
   }
 
   const groups = groupByLeagueSeason(records);
@@ -968,6 +1050,7 @@ async function refreshHistoricalViews() {
     }
   }
   renderHistoricalSummary();
+  renderReportLog();
   renderSystemQualityPanel();
   updateDashboardMetrics();
   refreshMatchReportOptions();
@@ -1353,6 +1436,7 @@ function renderMatchReport(report) {
       </div>
       <div class="report-head-actions">
         <span class="tag ${provenanceTone}">${esc(report.provenance.label)}</span>
+        <button class="secondary-btn small" type="button" data-report-action="save">Guardar informe</button>
         <button class="secondary-btn small" type="button" data-report-action="copy">Copiar informe</button>
       </div>
     </div>
@@ -1378,8 +1462,13 @@ function reportMarketById(id) {
 }
 
 $("#match-report-output")?.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-report-action='copy']");
-  if (button) copyMatchReport();
+  if (event.target.closest("[data-report-action='copy']")) copyMatchReport();
+  if (event.target.closest("[data-report-action='save']")) saveMatchReport();
+});
+
+$("#report-log-list")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-report-log-delete]");
+  if (button) deleteReportSnapshot(button.dataset.reportLogDelete);
 });
 
 $("#match-report-form")?.addEventListener("submit", (event) => {
