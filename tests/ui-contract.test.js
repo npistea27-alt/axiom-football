@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (relativePath) => readFileSync(join(ROOT, relativePath), "utf8");
+
+const html = read("index.html");
+const app = read("app.js");
+const styles = read("styles.css");
+const sw = read("sw.js");
+
+/** Elementos creados en tiempo de ejecución por app.js. */
+const DYNAMIC_IDS = new Set(["log-analysis-btn"]);
+
+test("index.html no contiene ids duplicados", () => {
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+  const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
+  assert.deepEqual(duplicates, []);
+});
+
+test("todo selector $('#id') de app.js existe en index.html", () => {
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+  const selectors = [...app.matchAll(/\$\("#([A-Za-z0-9_-]+)"\)/g)].map((match) => match[1]);
+  const missing = [...new Set(selectors)].filter((id) => !htmlIds.has(id) && !DYNAMIC_IDS.has(id));
+  assert.deepEqual(missing, [], `ids referenciados por app.js pero ausentes en el HTML: ${missing.join(", ")}`);
+});
+
+test("los módulos importados por index.html existen en disco", () => {
+  const imports = [...html.matchAll(/import\s*\{[^}]*\}\s*from\s*"\.\/([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(imports.length >= 5, "se esperaban al menos 5 imports en el bootstrap de la PWA");
+  const missing = imports.filter((relativePath) => !existsSync(join(ROOT, relativePath)));
+  assert.deepEqual(missing, []);
+});
+
+test("index.html expone el motor manual y la muestra mínima a app.js", () => {
+  assert.match(html, /import\s*\{\s*runManualAnalysis\s*\}\s*from\s*"\.\/engine\/manual-model\.js"/);
+  assert.match(html, /MIN_SAMPLE_MATCHES/);
+  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*runManualAnalysis/);
+});
+
+test("app.js delega el cálculo manual en el motor y no mantiene una rejilla propia", () => {
+  assert.match(app, /engine\.runManualAnalysis\(/);
+  assert.doesNotMatch(app, /Array\.from\(\{length:9\}/, "la rejilla 0..8 sin renormalizar no debe volver");
+  assert.doesNotMatch(app, /function poissonProb\(/, "poissonProb debe vivir en engine/manual-model.js");
+});
+
+test("los recursos precargados por el service worker existen", () => {
+  const coreBlock = sw.match(/const CORE = \[([\s\S]*?)\];/);
+  assert.ok(coreBlock, "no se encontró la lista CORE en sw.js");
+  const entries = [...coreBlock[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(entries.includes("./engine/manual-model.js"), "el motor manual debe estar cacheado");
+  assert.ok(entries.includes("./app.js"));
+
+  const missing = entries
+    .filter((entry) => entry !== "./")
+    .filter((entry) => !existsSync(join(ROOT, entry.replace(/^\.\//, ""))));
+  assert.deepEqual(missing, []);
+});
+
+test("la hoja de estilos define el token de superficie y áreas seguras", () => {
+  assert.match(styles, /--surface\s*:\s*var\(--panel\)/);
+  assert.ok(styles.includes("safe-area-inset-bottom"));
+  assert.ok(styles.includes("safe-area-inset-top"));
+});

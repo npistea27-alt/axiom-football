@@ -1,0 +1,14 @@
+{
+  "name": "axiom-football",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AXIOM FOOTBALL — PWA de análisis de fútbol",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "node --check app.js && node --check config.js && node --check sw.js && node --check dev-proxy.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
