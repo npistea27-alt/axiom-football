@@ -24,6 +24,12 @@ export function evaluateModelValidationStatus(metrics = {}, thresholds = VALIDAT
     reasons.push("Origen de datos no es REAL (prohibido validar con datos sintéticos o ausentes).");
   }
 
+  if (metrics.provenanceVerified === false) {
+    reasons.push(
+      "Procedencia no verificada: el archivo se declara real, pero AXIOM no puede certificar su autenticidad."
+    );
+  }
+
   const realMatches = Number(metrics.realMatches ?? 0);
   if (!Number.isFinite(realMatches) || realMatches < thresholds.minRealMatches) {
     reasons.push(`Muestra histórica insuficiente: ${realMatches} / ${thresholds.minRealMatches} partidos reales.`);
