@@ -28,6 +28,19 @@
 - La cuota mínima `(1 + umbral - push) / p` es la condición `EV >= umbral`
   despejada (`minimumOddsForEv`); no es un filtro aparte ni sustituye a la
   validación del modelo.
+- «Analizar partido» (tarjetas de Partidos) y el botón «Generar informe»
+  entran por la misma función `generateMatchReport()` de `app.js`: no hay un
+  segundo motor. La petición se arma y se valida en
+  `engine/report-request.js` (`reportRequestProblems` devuelve el motivo por
+  campo; un nombre ambiguo exige ID en vez de elegir uno al azar).
+- Sin calendario (no configurado, con error o vacío) `renderFixturesList`
+  pinta tarjetas con el partido real más reciente de cada liga-temporada
+  importada y avisa de que no es el calendario oficial. Un partido ya jugado
+  solo cambia la fecha a hoy: el kickoff es el que elige el usuario.
+- Si el equipo no existe en los históricos, el informe se limpia
+  (`lastMatchReport = null`) y no queda un resultado anterior en pantalla.
+- Regresión en `tests/report-request.test.js` y en las pruebas de contrato de
+  `tests/ui-import-contract.test.js` («Analizar partido»).
 
 ## Procedencia, ventana temporal y trazabilidad
 

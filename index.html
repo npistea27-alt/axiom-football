@@ -330,6 +330,7 @@
     import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
     import { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS } from "./engine/match-report.js";
     import { reportScopeLabel, reportToMarkdown } from "./engine/report-export.js";
+    import { kickoffPartsInZone, localFixtureCandidates, reportRequestProblems, summarizeReportProblems } from "./engine/report-request.js";
     import { appendSnapshot, snapshotFromReport, summarizeSnapshots } from "./engine/report-log.js";
     import { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc } from "./engine/time-zone.js";
     import { validateFamily } from "./engine/family-validation.js";
@@ -346,6 +347,7 @@
     window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
     window.AXIOM_REPORT = { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS };
     window.AXIOM_REPORT_EXPORT = { reportScopeLabel, reportToMarkdown };
+    window.AXIOM_REPORT_REQUEST = { kickoffPartsInZone, localFixtureCandidates, reportRequestProblems, summarizeReportProblems };
     window.AXIOM_REPORT_LOG = { appendSnapshot, snapshotFromReport, summarizeSnapshots };
     window.AXIOM_TIME = { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc };
     window.AXIOM_LEAGUES = { LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel };

@@ -450,29 +450,45 @@ function renderFixturesList(fixtures) {
   const container = $("#fixtures-list");
   if (!container) return;
 
+  if (fixtures.length) {
+    renderFixtureCards(container, fixtures);
+    return;
+  }
+
+  // Sin calendario (no configurado, con error o vacío) el botón «Analizar
+  // partido» sigue disponible con los partidos reales ya importados.
+  const local = localFixtures();
+  if (local.length) {
+    renderFixtureCards(container, local, {
+      heading: API_BASE ? "Calendario sin datos: analiza desde tus históricos" : "Sin calendario conectado: analiza desde tus históricos",
+      note: "Cada tarjeta es el partido real más reciente de cada liga y temporada importada. No es el calendario oficial: al pulsar «Analizar partido» se abre el informe con esos equipos y el kickoff que elijas."
+    });
+    return;
+  }
+
+  container.className = "empty-state large";
   if (!API_BASE) {
-    container.className = "empty-state large";
-    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia. También puedes importar históricos en Historial y analizar desde ahí.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
     const btn = container.querySelector("[data-go-inline]");
     if (btn) btn.addEventListener("click", () => showView("sistema"));
     return;
   }
+  container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada. Importa históricos en Historial para analizar un partido con datos locales.</p>`;
+}
 
-  if (!fixtures.length) {
-    container.className = "empty-state large";
-    container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada.</p>`;
-    return;
-  }
-
+function renderFixtureCards(container, fixtures, { heading = "", note = "" } = {}) {
   const groups = new Map();
   fixtures.forEach((f) => {
-    const league = f.league || "Otra competición";
+    const league = f.league || (f.leagueId != null ? leagueName(f.leagueId) : "Otra competición");
     if (!groups.has(league)) groups.set(league, []);
     groups.get(league).push(f);
   });
 
+  const banner = heading
+    ? `<div class="fixtures-local-banner"><b>${esc(heading)}</b><p class="subtle tiny">${esc(note)}</p></div>`
+    : "";
   container.className = "fixtures-groups";
-  container.innerHTML = [...groups.entries()].map(([league, items]) => `
+  container.innerHTML = banner + [...groups.entries()].map(([league, items]) => `
     <div class="fixture-group">
       <div class="fixture-group-head"><h4>${esc(league)}</h4><span class="tag neutral">${items.length}</span></div>
       <div class="fixtures-grid">
@@ -487,8 +503,8 @@ function renderFixturesList(fixtures) {
           return `
             <article class="fixture-card">
               <div class="fixture-meta">
-                <span>${esc(formatBogotaKickoff(f.date))}</span>
-                <span class="tag ${statusBadgeClass(code)}">${esc(statusLabel)}${f.elapsed ? ` ${esc(f.elapsed)}'` : ""}</span>
+                <span>${esc(f.origin === "LOCAL" ? `Histórico · ${formatBogotaKickoff(f.historyDate || f.date)}` : formatBogotaKickoff(f.date))}</span>
+                <span class="tag ${f.origin === "LOCAL" ? "neutral" : statusBadgeClass(code)}">${esc(f.origin === "LOCAL" ? "HISTÓRICO" : statusLabel)}${f.elapsed ? ` ${esc(f.elapsed)}'` : ""}</span>
               </div>
               <div class="fixture-teams">
                 <div class="fixture-team">
@@ -616,6 +632,7 @@ async function loadData(isManual = false) {
       setConnectionPill(fRes.status === 429 ? "EN PAUSA (LÍMITE)" : "ERROR CONEXIÓN", "error");
       setInicioNotice("No se pudieron actualizar los partidos", errMsg);
       updateSystemCard(health, body.cache || null, errMsg);
+      renderFixturesList(allFixtures);
       return;
     }
 
@@ -870,76 +887,64 @@ function renderOddsComparison(result, errors) {
   </article>`;
 }
 
-function renderSelectedMatchAnalysis(fixture) {
-  const container = $("#match-analysis-container");
-  if (!container || !fixture) return;
-  const analytics = window.AXIOM_ANALYTICS;
-  if (!analytics || typeof analytics.analyzeMatch !== "function") {
-    container.innerHTML = `<div class="axiom-card axiom-state-loading">Cargando motor de análisis...</div>`;
-    return;
+/**
+ * «Analizar partido» no ejecuta un segundo motor: rellena el formulario y usa
+ * el mismo `buildMatchReport` que el flujo guiado, para que no existan dos
+ * resultados distintos del mismo partido.
+ */
+function applyFixtureToReportForm(fixture) {
+  const request = window.AXIOM_REPORT_REQUEST;
+  const zone = $("#report-zone")?.value || window.AXIOM_TIME?.DEFAULT_TIME_ZONE || "America/Bogota";
+  const setValue = (selector, value) => {
+    const el = $(selector);
+    if (el && value !== null && value !== undefined) el.value = String(value);
+  };
+
+  setValue("#report-home", fixture.home?.name || (fixture.home?.id != null ? `ID ${fixture.home.id}` : ""));
+  setValue("#report-away", fixture.away?.name || (fixture.away?.id != null ? `ID ${fixture.away.id}` : ""));
+
+  const setOption = (selector, value, label) => {
+    const select = $(selector);
+    if (!select || value === null || value === undefined) return;
+    const raw = String(value);
+    if (![...select.options].some((option) => option.value === raw)) {
+      const option = document.createElement("option");
+      option.value = raw;
+      option.textContent = label;
+      select.append(option);
+    }
+    select.value = raw;
+  };
+  setOption("#report-competition", fixture.leagueId, leagueName(fixture.leagueId));
+  setOption("#report-season", fixture.season, String(fixture.season ?? ""));
+
+  // Un partido ya jugado no puede reutilizar su fecha: el motor la trataría
+  // como histórica y el resultado del propio partido entraría en la muestra.
+  const fixtureMs = new Date(fixture.date ?? NaN).getTime();
+  const isFuture = Number.isFinite(fixtureMs) && fixtureMs > Date.now();
+  const parts = request?.kickoffPartsInZone?.(isFuture ? fixture.date : new Date().toISOString(), zone);
+  if (parts) {
+    setValue("#report-date", parts.date);
+    if (isFuture) setValue("#report-time", parts.time);
   }
-  const analysis = analytics.analyzeMatch({
-    fixtureId: fixture.id,
-    leagueId: fixture.leagueId ?? null,
-    league: fixture.league || "",
-    homeTeamId: fixture.home?.id ?? null,
-    awayTeamId: fixture.away?.id ?? null,
-    homeTeam: fixture.home?.name || "Local",
-    awayTeam: fixture.away?.name || "Visitante",
-    ...buildStrengthAwareInputs(fixture),
-    referenceDate: fixture.date || new Date().toISOString(),
-    isModelValidated: false
-  });
-  container.innerHTML = `${analytics.renderMatchAnalysisCard(analysis, "AVAILABLE")}
-    <div class="axiom-analysis-actions" style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-      <button class="secondary-btn" type="button" id="log-analysis-btn">Registrar análisis en seguimiento</button>
-      <span class="axiom-badge axiom-badge-warn">MODELO NO VALIDADO</span>
-    </div>`;
-  const logBtn = $("#log-analysis-btn");
-  if (logBtn) {
-    logBtn.addEventListener("click", () => {
-      const entry = {
-        id: `analysis-${fixture.id}-${Date.now()}`,
-        fixtureId: fixture.id,
-        match: `${fixture.home?.name || "Local"} vs ${fixture.away?.name || "Visitante"}`,
-        competition: fixture.league || "—",
-        market: "Análisis completo (1X2 / O-U / BTTS)",
-        selection: analysis.status === "OK" ? "Con probabilidades" : "SIN APUESTA",
-        odds: null,
-        stake: 0,
-        status: "pending",
-        result: null,
-        analyzedAt: new Date().toISOString(),
-        modelVersion: "axiom-dc-v2",
-        dataOrigin: analysis.prediction?.sampleSize?.home >= 8 && analysis.prediction?.sampleSize?.away >= 8 ? "REAL" : "UNAVAILABLE",
-        validationStatus: "MODELO NO VALIDADO",
-        probabilities: analysis.prediction?.probabilities || null,
-        expectedGoals: analysis.prediction?.expectedGoals || null,
-        notes: analysis.conclusion || ""
-      };
-      const existing = readBets();
-      const record = {
-        ...entry,
-        status: "elegida",
-        statusLabel: "Análisis guardado · no es una apuesta",
-        mode: "Análisis",
-        odds: "",
-        stake: "",
-        created: entry.analyzedAt
-      };
-      existing.unshift(record);
-      if (saveBets(existing)) {
-        renderBets();
-        renderHistory();
-        logBtn.disabled = true;
-        logBtn.textContent = "Registrado en Seguimiento";
-        showBetFeedback("Análisis guardado localmente. No se ha registrado como apuesta confirmada.", "ok");
-      }
-    });
+  return { reusedFixtureDate: isFuture, fromHistory: fixture.origin === "LOCAL" };
+}
+
+function analyzeFixture(fixture) {
+  if (!fixture) return null;
+  const prefill = applyFixtureToReportForm(fixture);
+  const report = generateMatchReport();
+  if (report && prefill?.fromHistory) {
+    const status = $("#match-report-status");
+    if (status) {
+      status.textContent += ` Partido tomado de tus históricos (${fixture.home?.name} vs ${fixture.away?.name}): el kickoff es el que has elegido, no el del partido antiguo.`;
+    }
   }
-  if (typeof container.scrollIntoView === "function") {
-    container.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const panel = $(".match-report-panel");
+  if (panel && typeof panel.scrollIntoView === "function") {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  return report;
 }
 
 function renderSystemQualityPanel() {
@@ -1055,6 +1060,7 @@ async function refreshHistoricalViews() {
   renderSystemQualityPanel();
   updateDashboardMetrics();
   refreshMatchReportOptions();
+  renderFixturesList(allFixtures);
 }
 
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -1237,8 +1243,8 @@ if (fixturesListEl) {
     const btn = e.target.closest("[data-analyze-id]");
     if (!btn) return;
     const id = btn.getAttribute("data-analyze-id");
-    const fixture = allFixtures.find((f) => String(f.id) === String(id));
-    if (fixture) renderSelectedMatchAnalysis(fixture);
+    const fixture = [...allFixtures, ...localFixtures()].find((f) => String(f.id) === String(id));
+    if (fixture) analyzeFixture(fixture);
   });
 }
 
@@ -1277,6 +1283,13 @@ function scopeLabel(report) {
   if (leagues.length === 1) return leagueName(leagues[0]);
   if (leagues.length > 1) return `${leagues.length} competiciones`;
   return "Competición sin identificar";
+}
+
+/** Partidos analizables sin calendario: uno por liga y temporada importada. */
+function localFixtures() {
+  const api = window.AXIOM_REPORT_REQUEST;
+  if (typeof api?.localFixtureCandidates !== "function") return [];
+  return api.localFixtureCandidates(readHistoricalDataset());
 }
 
 function datasetTeamIndex(dataset) {
@@ -1431,6 +1444,7 @@ function renderMatchReport(report) {
   if (!output) return;
   if (!report) {
     output.innerHTML = "";
+    lastMatchReport = null;
     return;
   }
 
@@ -1516,42 +1530,32 @@ $("#report-log-list")?.addEventListener("click", (event) => {
 
 $("#match-report-form")?.addEventListener("submit", (event) => {
   event.preventDefault();
+  generateMatchReport();
+});
+
+/**
+ * Único punto de entrada del informe: lo usan el formulario y «Analizar
+ * partido». Siempre limpia el informe anterior antes de calcular, para que
+ * nunca se muestre ni se guarde un resultado viejo.
+ */
+function generateMatchReport() {
   const status = $("#match-report-status");
   const dataset = readHistoricalDataset();
   const reportApi = window.AXIOM_REPORT;
+  const requestApi = window.AXIOM_REPORT_REQUEST;
+
+  matchReport = null;
+  renderMatchReport(null);
 
   if (!reportApi?.buildMatchReport) {
-    if (status) status.textContent = "El módulo de informes no está disponible todavía.";
-    return;
-  }
-  if (dataset.length === 0) {
-    if (status) status.textContent = "No hay históricos guardados: importa partidos en Historial para poder analizar.";
-    matchReport = null;
-    renderMatchReport(null);
-    return;
+    setMatchReportStatus("El módulo de informes no está disponible todavía.", "warning");
+    return null;
   }
 
   const homeResolution = resolveTeamCandidates($("#report-home")?.value, dataset);
   const awayResolution = resolveTeamCandidates($("#report-away")?.value, dataset);
   const homeTeamId = homeResolution.reason === "ambiguous" ? null : homeResolution.id;
   const awayTeamId = awayResolution.reason === "ambiguous" ? null : awayResolution.id;
-  if (homeTeamId === null || awayTeamId === null) {
-    if (status) {
-      status.textContent =
-        homeTeamId === null
-          ? teamResolutionMessage("equipo local", homeResolution)
-          : teamResolutionMessage("equipo visitante", awayResolution);
-    }
-    matchReport = null;
-    renderMatchReport(null);
-    return;
-  }
-  if (homeTeamId === awayTeamId) {
-    if (status) status.textContent = "Elige dos equipos distintos.";
-    matchReport = null;
-    renderMatchReport(null);
-    return;
-  }
 
   const dateValue = $("#report-date")?.value;
   const timeValue = $("#report-time")?.value || "12:00";
@@ -1560,11 +1564,17 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
     ? window.AXIOM_TIME?.zonedDateTimeToUtc?.({ date: dateValue, time: timeValue, timeZone })
     : null;
 
-  if (!kickoff) {
-    if (status) status.textContent = "Revisa fecha, hora y zona horaria: no se pudo calcular el kickoff.";
-    matchReport = null;
-    renderMatchReport(null);
-    return;
+  const problems = requestApi?.reportRequestProblems
+    ? requestApi.reportRequestProblems({
+        datasetSize: dataset.length,
+        home: homeResolution,
+        away: awayResolution,
+        kickoff
+      })
+    : [];
+  if (problems.length) {
+    setMatchReportStatus(requestApi.summarizeReportProblems(problems), "warning");
+    return null;
   }
 
   try {
@@ -1582,19 +1592,30 @@ $("#match-report-form")?.addEventListener("submit", (event) => {
     });
   } catch (error) {
     matchReport = null;
-    if (status) status.textContent = `No se pudo generar el informe: ${error?.message || "error desconocido"}.`;
-    return;
+    setMatchReportStatus(`No se pudo generar el informe: ${error?.message || "error desconocido"}.`, "warning");
+    return null;
   }
 
   const summary = matchReport.evaluation?.summary ?? { available: 0, insufficient: 0 };
-  if (status) {
-    status.textContent = matchReport.blocked
-      ? "Informe bloqueado: hay datos reales y de prueba mezclados; no se publican probabilidades ni EV."
-      : `Informe listo: ${summary.available} mercados con datos y ${summary.insufficient} con datos insuficientes. ${matchReport.provenance.label}.`;
-    status.dataset.tone = matchReport.blocked || summary.available === 0 ? "warning" : "";
+  if (matchReport.blocked) {
+    setMatchReportStatus(
+      "Informe bloqueado: hay datos reales y de prueba mezclados; no se publican probabilidades ni EV.",
+      "warning"
+    );
+  } else if (summary.available === 0) {
+    setMatchReportStatus(
+      `Ningún mercado tiene muestra suficiente para este alcance. ${matchReport.provenance.label}. Importa más partidos o cambia competición/temporada.`,
+      "warning"
+    );
+  } else {
+    setMatchReportStatus(
+      `Informe listo: ${summary.available} mercados con datos y ${summary.insufficient} con datos insuficientes. ${matchReport.provenance.label}.`,
+      ""
+    );
   }
   renderMatchReport(matchReport);
-});
+  return matchReport;
+}
 
 $("#match-report-output")?.addEventListener("input", (event) => {
   const input = event.target.closest(".market-odds-input");

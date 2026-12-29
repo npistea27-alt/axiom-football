@@ -218,3 +218,41 @@ test("el service worker precarga el registro de informes", () => {
   assert.ok(version, "el service worker declara una versión de caché numérica");
   assert.ok(Number(version[1]) >= 21, `caché del shell al día (actual v${version[1]})`);
 });
+
+test("«Analizar partido» ejecuta el mismo motor que el formulario", () => {
+  assert.match(app, /data-analyze-id="\$\{esc\(f\.id\)\}"[^>]*>Analizar partido</, "la tarjeta publica el botón");
+  assert.match(app, /\[data-analyze-id\]/, "hay un listener de clic para el botón");
+  assert.match(app, /if \(fixture\) analyzeFixture\(fixture\);/, "el clic llama al análisis compartido");
+  assert.match(app, /function analyzeFixture\(fixture\)/, "existe el punto de entrada del botón");
+  assert.match(app, /const report = generateMatchReport\(\);/, "el botón usa el generador del formulario");
+  assert.doesNotMatch(app, /renderSelectedMatchAnalysis/, "no queda un segundo motor paralelo");
+  assert.doesNotMatch(app, /analytics\.analyzeMatch\(\{\s*fixtureId/, "el botón no analiza por su cuenta");
+  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);\s*generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
+});
+
+test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
+  assert.match(app, /matchReport = null;\s*renderMatchReport\(null\);/, "no se reutiliza el informe anterior");
+  assert.match(app, /lastMatchReport = null;/, "un informe limpiado no se puede guardar por error");
+  assert.match(app, /reportRequestProblems\(\{/, "se validan los datos antes de calcular");
+  assert.match(app, /summarizeReportProblems\(problems\)/, "se muestra qué falta, campo por campo");
+  assert.match(html, /window\.AXIOM_REPORT_REQUEST = \{ kickoffPartsInZone, localFixtureCandidates, reportRequestProblems, summarizeReportProblems \}/);
+  assert.match(sw, /\.\/engine\/report-request\.js/, "el módulo nuevo entra en el shell precargado");
+});
+
+test("sin calendario conectado el botón sigue disponible con datos locales", () => {
+  assert.match(app, /function localFixtures\(\)/, "existe la fuente local de partidos");
+  assert.match(app, /localFixtureCandidates\(readHistoricalDataset\(\)\)/, "sale de los históricos importados");
+  assert.match(app, /renderFixtureCards\(container, local, \{/, "se pintan tarjetas analizables sin Worker");
+  assert.match(app, /No es el calendario oficial/, "la interfaz no hace pasar un histórico por calendario");
+  assert.match(app, /renderFixturesList\(allFixtures\);/, "las tarjetas se refrescan al importar históricos");
+  assert.match(app, /renderFixturesList\(allFixtures\);\s*return;/, "un calendario con error no deja la lista estática");
+  assert.match(app, /fixture\.origin === "LOCAL"/, "las tarjetas locales se marcan como históricas");
+  assert.match(css, /\.fixtures-local-banner/, "el aviso tiene estilo propio");
+});
+
+test("un partido ya jugado no reutiliza su propia fecha como kickoff", () => {
+  assert.match(app, /const isFuture = Number\.isFinite\(fixtureMs\) && fixtureMs > Date\.now\(\);/, "se distingue futuro de histórico");
+  assert.match(app, /isFuture \? fixture\.date : new Date\(\)\.toISOString\(\)/, "un histórico usa la fecha de hoy");
+  assert.match(app, /if \(isFuture\) setValue\("#report-time", parts\.time\);/, "un histórico no cambia la hora elegida");
+  assert.match(app, /no el del partido antiguo/, "la interfaz lo explica al usuario");
+});
