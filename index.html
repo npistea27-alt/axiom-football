@@ -221,7 +221,8 @@
     import { normalizeApiFixture } from "./engine/historical-ingestion.js";
     import { validateHistoricalDataset } from "./engine/validate-historical-data.js";
     import { MIN_SAMPLE_MATCHES } from "./engine/dixon-coles.js";
-    window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES };
+    import { summarizeDashboardMetrics } from "./engine/dashboard-metrics.js";
+    window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics };
     window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
     window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
     window.dispatchEvent(new CustomEvent("axiom:history-ready"));

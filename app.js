@@ -320,25 +320,6 @@ function renderCoverage(fixtures) {
   });
 }
 
-function countAnalyzableFixtures(fixtures) {
-  const history = window.AXIOM_HISTORY;
-  const engine = window.AXIOM_ANALYTICS;
-  if (!history || typeof history.getMatchHistoryInputs !== "function" || !engine) return null;
-
-  const minSample = Number(engine.MIN_SAMPLE_MATCHES) || 8;
-  const dataset = readHistoricalDataset();
-  return (Array.isArray(fixtures) ? fixtures : []).filter((fixture) => {
-    const inputs = history.getMatchHistoryInputs(dataset, {
-      homeTeamId: fixture.home?.id ?? null,
-      awayTeamId: fixture.away?.id ?? null,
-      leagueId: fixture.leagueId ?? null,
-      referenceDate: fixture.date || new Date().toISOString(),
-      limit: minSample
-    });
-    return inputs.homeMatches.length >= minSample && inputs.awayMatches.length >= minSample;
-  }).length;
-}
-
 function setMetric(selector, value) {
   const el = $(selector);
   if (el) el.textContent = String(value);
@@ -347,16 +328,22 @@ function setMetric(selector, value) {
 function updateDashboardMetrics(fixtures = allFixtures) {
   if (!API_BASE) return;
 
-  const list = Array.isArray(fixtures) ? fixtures : [];
-  const analyzable = countAnalyzableFixtures(list);
-  const pendingReview = list.filter((fixture) => {
-    const status = fixture.status || "NS";
-    return status === "NS" || status === "TBD";
-  }).length;
+  const engine = window.AXIOM_ANALYTICS;
+  if (!engine || typeof engine.summarizeDashboardMetrics !== "function") {
+    setMetric("#m-analyses", "—");
+    setMetric("#m-pending", "—");
+    setMetric("#m-approved", "—");
+    return;
+  }
 
-  setMetric("#m-analyses", analyzable === null ? "—" : analyzable);
-  setMetric("#m-pending", pendingReview);
-  setMetric("#m-approved", 0);
+  const summary = engine.summarizeDashboardMetrics(fixtures, {
+    dataset: readHistoricalDataset(),
+    minSample: Number(engine.MIN_SAMPLE_MATCHES) || undefined
+  });
+
+  setMetric("#m-analyses", summary.analyzable);
+  setMetric("#m-pending", summary.pendingReview);
+  setMetric("#m-approved", summary.approved);
 }
 
 function renderRadar(fixtures, meta) {
