@@ -56,8 +56,13 @@ function showView(name, { historyMode = "push" } = {}) {
   $$(".nav-item").forEach((b) => {
     const active = b.dataset.view === name;
     b.classList.toggle("active", active);
-    if (active) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
+    if (active) {
+      b.setAttribute("aria-current", "page");
+      // En móvil la barra inferior se desplaza: la pestaña activa debe quedar a la vista.
+      b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else {
+      b.removeAttribute("aria-current");
+    }
   });
   const pageTitle = titles[name] || "AXIOM FOOTBALL";
   $("#page-title").textContent = pageTitle;
@@ -305,7 +310,10 @@ function saveMatchReport() {
 
 function deleteReportSnapshot(id) {
   const next = readReportLog().filter((entry) => entry?.id !== id);
-  if (writeReportLog(next)) renderReportLog();
+  if (writeReportLog(next)) {
+    renderReportLog();
+    renderSavedSnapshot(null);
+  }
 }
 
 function renderReportLog() {
@@ -335,7 +343,10 @@ function renderReportLog() {
           <small>${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(kickoff)} · ${entry.markets?.length ?? 0} mercados · ${esc(families)}</small>
           <small>${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)} · guardado ${esc(String(entry.savedAt).slice(0, 16).replace("T", " "))}</small>
         </div>
-        <button type="button" data-report-log-delete="${esc(entry.id)}" aria-label="Quitar informe">Quitar</button>
+        <div class="record-actions">
+          <button type="button" data-report-log-view="${esc(entry.id)}" aria-label="Ver informe guardado">Ver</button>
+          <button type="button" data-report-log-delete="${esc(entry.id)}" aria-label="Quitar informe">Quitar</button>
+        </div>
       </article>`;
     })
     .join("");
@@ -446,7 +457,7 @@ function renderRadar(fixtures, meta) {
   }).join("");
 }
 
-function renderFixturesList(fixtures) {
+function renderFixturesList(fixtures, { query = "", selectedComp = "" } = {}) {
   const container = $("#fixtures-list");
   if (!container) return;
 
@@ -457,11 +468,24 @@ function renderFixturesList(fixtures) {
 
   // Sin calendario (no configurado, con error o vacío) el botón «Analizar
   // partido» sigue disponible con los partidos reales ya importados.
-  const local = localFixtures();
+  const localAll = localFixtures();
+  const local = localAll.filter((fixture) => fixtureMatchesFilters(fixture, query, selectedComp));
   if (local.length) {
     renderFixtureCards(container, local, {
       heading: API_BASE ? "Calendario sin datos: analiza desde tus históricos" : "Sin calendario conectado: analiza desde tus históricos",
       note: "Cada tarjeta es el partido real más reciente de cada liga y temporada importada. No es el calendario oficial: al pulsar «Analizar partido» se abre el informe con esos equipos y el kickoff que elijas."
+    });
+    return;
+  }
+
+  // Hay partidos locales, pero el filtro los descarta.
+  if (localAll.length) {
+    container.className = "empty-state large";
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>Ninguno de los ${localAll.length} partido${localAll.length === 1 ? "" : "s"} de tus históricos coincide con la búsqueda o la competición elegida.</p><button class="secondary-btn" type="button" data-clear-fixture-filters>Limpiar filtros</button>`;
+    container.querySelector("[data-clear-fixture-filters]")?.addEventListener("click", () => {
+      if ($("#fixture-search")) $("#fixture-search").value = "";
+      if ($("#competition-filter")) $("#competition-filter").value = "";
+      filterFixtures();
     });
     return;
   }
@@ -546,20 +570,25 @@ function renderFixtureCards(container, fixtures, { heading = "", note = "" } = {
   });
 }
 
+function fixtureLeagueLabel(fixture) {
+  return fixture.league || (fixture.leagueId != null ? leagueName(fixture.leagueId) : "");
+}
+
+function fixtureMatchesFilters(fixture, query, selectedComp) {
+  const league = fixtureLeagueLabel(fixture);
+  const matchesComp = !selectedComp || normalizeText(league) === selectedComp;
+  if (!matchesComp) return false;
+  if (!query) return true;
+  const haystack = normalizeText(`${fixture.home?.name || ""} ${fixture.away?.name || ""} ${league} ${fixture.country || ""}`);
+  return haystack.includes(query);
+}
+
 function filterFixtures() {
-  if (!API_BASE) return;
   const query = normalizeText($("#fixture-search")?.value || "");
   const selectedComp = normalizeText($("#competition-filter")?.value || "");
 
-  const filtered = allFixtures.filter((f) => {
-    const matchesComp = !selectedComp || normalizeText(f.league) === selectedComp;
-    if (!matchesComp) return false;
-    if (!query) return true;
-    const haystack = normalizeText(`${f.home?.name || ""} ${f.away?.name || ""} ${f.league || ""} ${f.country || ""}`);
-    return haystack.includes(query);
-  });
-
-  renderFixturesList(filtered);
+  const filtered = allFixtures.filter((f) => fixtureMatchesFilters(f, query, selectedComp));
+  renderFixturesList(filtered, { query, selectedComp });
 }
 
 function updateSystemCard(health, fixturesMeta, errMessage) {
@@ -1480,7 +1509,7 @@ function renderMatchReport(report) {
         ? `<div class="report-market-grid">${availableMarkets.map(renderMarketCard).join("")}</div>`
         : '<p class="subtle tiny">Ningún mercado de esta familia tiene muestra suficiente.</p>';
       const missing = insufficientMarkets.length
-        ? `<details class="report-missing"><summary>${insufficientMarkets.length} mercados con datos insuficientes</summary><ul>${insufficientMarkets
+        ? `<details class="report-missing"><summary>${insufficientMarkets.length} ${insufficientMarkets.length === 1 ? "mercado" : "mercados"} con datos insuficientes</summary><ul>${insufficientMarkets
             .map(
               (market) =>
                 `<li><b>${esc(market.label)}</b> — ${esc(market.reason || "Datos insuficientes.")}<br><span class="subtle tiny">${esc(
@@ -1492,7 +1521,7 @@ function renderMatchReport(report) {
       const firstWithData = report.families.find((candidate) => candidate.available > 0);
       const open = family === firstWithData;
       return `<details class="report-family" ${open ? "open" : ""}>
-        <summary><b>${esc(family.label)}</b> · ${family.available}/${family.total} mercados con datos${esc(settlement)}</summary>
+        <summary><b>${esc(family.label)}</b> · ${family.available}/${family.total} ${family.total === 1 ? "mercado" : "mercados"} con datos${esc(settlement)}</summary>
         ${body}${missing}
       </details>`;
     })
@@ -1537,7 +1566,45 @@ $("#match-report-output")?.addEventListener("click", (event) => {
   if (event.target.closest("[data-report-action='save']")) saveMatchReport();
 });
 
+/**
+ * Un informe guardado es una foto: se muestra tal como se publicó, sin
+ * recalcular, para poder auditarlo aunque los históricos cambien después.
+ */
+function renderSavedSnapshot(entry) {
+  const detail = $("#report-log-detail");
+  if (!detail) return;
+  if (!entry) {
+    detail.innerHTML = "";
+    return;
+  }
+  const blocks = (entry.markets ?? []).map((market) => {
+    const selections = (market.selections ?? [])
+      .map((selection) => `<li>${esc(selection.label)} · ${(Number(selection.probability) * 100).toFixed(1)}% · justa ${Number.isFinite(Number(selection.fairOdds)) ? Number(selection.fairOdds).toFixed(2) : "—"}</li>`)
+      .join("");
+    return `<article class="snapshot-market">
+      <b>${esc(market.label ?? "—")}</b>
+      <span class="tag neutral">${esc(String(market.familyId ?? "").toUpperCase())}${market.model ? ` · ${esc(market.model)}` : ""}</span>
+      ${selections ? `<ul>${selections}</ul>` : '<p class="subtle tiny">Sin selecciones publicadas.</p>'}
+    </article>`;
+  }).join("");
+  const checksum = entry.manifest?.checksum ?? "sin manifiesto";
+  detail.innerHTML = `
+    <article class="panel">
+      <div class="panel-head"><div><div class="eyebrow">FOTO GUARDADA</div><h3>${esc(entry.teams?.home?.name ?? "—")} vs ${esc(entry.teams?.away?.name ?? "—")}</h3></div><span class="tag neutral">${(entry.markets ?? []).length} mercados</span></div>
+      <p class="subtle tiny">${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(String(entry.kickoff ?? "—").replace("T", " ").slice(0, 16))} · ${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)}</p>
+      <p class="subtle tiny">Esta foto no se recalcula: refleja lo que el modelo publicó cuando se guardó. Sin resultados verificados no se calcula ROI ni calibración.</p>
+      ${blocks ? `<div class="snapshot-markets">${blocks}</div>` : '<p class="subtle">El informe se guardó sin mercados publicados.</p>'}
+    </article>`;
+  detail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
 $("#report-log-list")?.addEventListener("click", (event) => {
+  const view = event.target.closest("[data-report-log-view]");
+  if (view) {
+    const entry = readReportLog().find((item) => item.id === view.dataset.reportLogView) ?? null;
+    renderSavedSnapshot(entry);
+    return;
+  }
   const button = event.target.closest("[data-report-log-delete]");
   if (button) deleteReportSnapshot(button.dataset.reportLogDelete);
 });

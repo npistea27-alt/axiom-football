@@ -1,4 +1,4 @@
-const CACHE = "axiom-football-shell-v23";
+const CACHE = "axiom-football-shell-v24";
 const CORE = [
   "./",
   "./index.html",
@@ -34,6 +34,10 @@ const CORE = [
   "./engine/form-model.js",
   "./engine/value-engine.js",
   "./manifest.webmanifest",
+  "./assets/icon.svg",
+  "./assets/icon-180.png",
+  "./assets/icon-192.png",
+  "./assets/icon-512.png",
   "./assets/logo.svg",
   "./assets/icon.svg",
   "./assets/ball-mark.svg"

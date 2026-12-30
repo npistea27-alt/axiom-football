@@ -7,6 +7,7 @@
   <meta name="description" content="AXIOM FOOTBALL — Intelligence behind football.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
   <link rel="stylesheet" href="styles.css">
   <title>AXIOM FOOTBALL</title>
 </head>
@@ -69,7 +70,8 @@
             <div id="radar-body" class="radar-empty"><div class="radar-ring"><span>AX</span></div><div><b>Radar en espera de datos</b><p>Ordenará partidos por calidad de información y potencial estadístico, nunca por cuota alta.</p></div></div>
           </article>
           <article class="panel">
-            <div class="panel-head"><div><div class="eyebrow">CONTROL DE CALIDAD</div><h3>Estado de cobertura</h3></div></div>
+            <div class="panel-head"><div><div class="eyebrow">CONTROL DE CALIDAD</div><h3>Cobertura del calendario</h3></div></div>
+            <p class="subtle tiny">Próximas 24 h de la fuente deportiva. Los partidos históricos importados se cuentan en Sistema.</p>
             <ul class="coverage-list" id="coverage-list">
               <li data-league-id="2"><span>Champions League</span><b class="pending">Pendiente</b></li>
               <li data-league-id="39"><span>Premier League</span><b class="pending">Pendiente</b></li>
@@ -245,6 +247,7 @@
           <div class="panel-head"><div><div class="eyebrow">TRAZABILIDAD</div><h3>Informes guardados</h3></div><span class="tag neutral" id="h-reports-tag">SIN INFORMES</span></div>
           <p class="subtle tiny">Cada foto guarda equipos, kickoff, procedencia, manifiesto y los mercados publicados con su probabilidad y cuota justa. Sin resultados verificados no se calcula ROI ni calibración.</p>
           <div id="report-log-list" class="record-list"></div>
+          <div id="report-log-detail" class="record-detail" aria-live="polite"></div>
         </div>
         <div class="empty-state"><div class="empty-icon">▤</div><h3>Auditoría preparada</h3><p>La capa de datos conservará detalle durante 72 horas tras liquidación y agregados móviles de hasta 90 días. Los indicadores solo se calcularán con resultados y cuotas verificadas.</p></div>
       </section>
