@@ -8,6 +8,7 @@
 import { predictMatchDixonColes } from "./dixon-coles.js";
 import { analyzeTeamForm } from "./form-model.js";
 import { computeBookmakerOverround, evaluateMarketValue } from "./value-engine.js";
+import { officialModelStatus } from "./model-validation.js";
 
 export function analyzeMatch({
   fixtureId = null,
@@ -22,7 +23,7 @@ export function analyzeMatch({
   leagueAvgGoalsPerTeam = 1.35,
   referenceDate = new Date().toISOString(),
   odds1X2 = null,
-  isModelValidated = false
+  protocolRunChecksum = null
 }) {
   const prediction = predictMatchDixonColes({
     homeMatches,
@@ -58,6 +59,10 @@ export function analyzeMatch({
   const overround = odds1X2
     ? computeBookmakerOverround([odds1X2.home, odds1X2.draw, odds1X2.away])
     : null;
+
+  // El valor solo se aprueba si la huella de la ejecución está aprobada a mano;
+  // un llamante no puede declarar el modelo validado por su cuenta.
+  const isModelValidated = officialModelStatus(protocolRunChecksum).isModelValidated;
 
   const value = {
     overround,

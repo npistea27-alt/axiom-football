@@ -118,6 +118,17 @@ function finalizeAccumulator(acc) {
 }
 
 /** Tasas 1X2 con suavizado de Laplace a partir de los partidos ya vistos. */
+/** Frecuencias de goles con suavizado de Laplace a partir de partidos ya vistos. */
+function smoothedGoalRates(stats) {
+  const total = stats?.matches ?? 0;
+  const k = 1;
+  return {
+    matches: total,
+    over25: ((stats?.over25 ?? 0) + k) / (total + 2 * k),
+    btts: ((stats?.btts ?? 0) + k) / (total + 2 * k)
+  };
+}
+
 function smoothedRates(stats) {
   const total = stats.home + stats.draw + stats.away;
   const k = 1;
@@ -126,6 +137,16 @@ function smoothedRates(stats) {
     draw: (stats.draw + k) / (total + 3 * k),
     awayWin: (stats.away + k) / (total + 3 * k)
   };
+}
+
+/**
+ * Probabilidades de referencia de Over 2.5 y BTTS. Nunca salen del modelo:
+ * `uniform` usa 0.5 y el resto la frecuencia histórica de la liga con partidos
+ * anteriores al evaluado.
+ */
+export function binaryBaselineProbabilities(kind, goalRates) {
+  if (kind === "uniform" || !goalRates) return { over25: 0.5, bttsYes: 0.5 };
+  return { over25: goalRates.over25, bttsYes: goalRates.btts };
 }
 
 export function baselineProbabilities(kind, rates) {
@@ -191,14 +212,19 @@ export function auditTemporalIntegrity(matches) {
 }
 
 /**
- * Ejecuta un backtest cronológico walk-forward sobre un arreglo de partidos.
+ * Diagnóstico interno cronológico sobre un arreglo de partidos.
+ *
+ * No es el protocolo de `docs/BACKTEST_VALIDATION_PROTOCOL.md`: no usa bloques
+ * temporales fijos ni criterios pre-registrados, así que su resultado nunca
+ * cambia el estado oficial del modelo (siempre NO_VALIDADO).
  */
 export function runWalkForwardBacktest(matches, options = {}) {
   const {
     rho = -0.08,
     homeAdvantage = 1.12,
     leagueAvgGoalsPerTeam = 1.35,
-    foldCount = 4
+    foldCount = 4,
+    collectRows = false
   } = options;
 
   const list = Array.isArray(matches) ? matches : [];
@@ -232,6 +258,7 @@ export function runWalkForwardBacktest(matches, options = {}) {
 
   const teamHistory = new Map();
   const leagueStats = new Map();
+  const leagueGoals = new Map();
   const dcGlobal = createMetricAccumulator();
   const poissonGlobal = createMetricAccumulator();
   const baselineGlobal = {
@@ -252,6 +279,7 @@ export function runWalkForwardBacktest(matches, options = {}) {
   const foldSize = validChronological.length / folds.length;
 
   let skippedInsufficientSample = 0;
+  const rows = [];
 
   for (let position = 0; position < validChronological.length; position += 1) {
     const match = validChronological[position];
@@ -278,7 +306,9 @@ export function runWalkForwardBacktest(matches, options = {}) {
 
     const leagueKey = String(match.leagueId ?? "unknown");
     if (!leagueStats.has(leagueKey)) leagueStats.set(leagueKey, { home: 0, draw: 0, away: 0 });
+    if (!leagueGoals.has(leagueKey)) leagueGoals.set(leagueKey, { matches: 0, over25: 0, btts: 0 });
     const rates = smoothedRates(leagueStats.get(leagueKey));
+    const goalRates = smoothedGoalRates(leagueGoals.get(leagueKey));
 
     const foldIndex = Math.min(folds.length - 1, Math.floor(position / (foldSize || 1)));
     const fold = folds[foldIndex];
@@ -290,16 +320,32 @@ export function runWalkForwardBacktest(matches, options = {}) {
       updateAccumulator(poissonGlobal, poissonPred.probabilities, match.homeGoals, match.awayGoals);
       updateAccumulator(fold.dixonColes, dcPred.probabilities, match.homeGoals, match.awayGoals);
 
+      if (collectRows) {
+        rows.push({
+          date: match.date,
+          leagueId: match.leagueId ?? null,
+          homeTeamId: match.homeTeamId,
+          awayTeamId: match.awayTeamId,
+          leagueMatchesBefore: goalRates.matches,
+          modelOver25: dcPred.probabilities.over25,
+          modelBttsYes: dcPred.probabilities.bttsYes,
+          baselineOver25: goalRates.over25,
+          baselineBttsYes: goalRates.btts,
+          uniformOver25: 0.5
+        });
+      }
+
       for (const kind of ["uniform", "league", "homeRate"]) {
         const probs = baselineProbabilities(kind, rates);
+        const binary = binaryBaselineProbabilities(kind, goalRates);
         const baseline = {
           homeWin: probs.homeWin,
           draw: probs.draw,
           awayWin: probs.awayWin,
-          over25: dcPred.probabilities.over25,
-          under25: dcPred.probabilities.under25,
-          bttsYes: dcPred.probabilities.bttsYes,
-          bttsNo: dcPred.probabilities.bttsNo
+          over25: binary.over25,
+          under25: 1 - binary.over25,
+          bttsYes: binary.bttsYes,
+          bttsNo: 1 - binary.bttsYes
         };
         updateAccumulator(baselineGlobal[kind], baseline, match.homeGoals, match.awayGoals);
         if (kind === "league") updateAccumulator(fold.leagueBaseline, baseline, match.homeGoals, match.awayGoals);
@@ -341,9 +387,17 @@ export function runWalkForwardBacktest(matches, options = {}) {
     if (match.homeGoals > match.awayGoals) stats.home += 1;
     else if (match.homeGoals === match.awayGoals) stats.draw += 1;
     else stats.away += 1;
+
+    const goals = leagueGoals.get(leagueKey);
+    goals.matches += 1;
+    if (match.homeGoals + match.awayGoals >= 3) goals.over25 += 1;
+    if (match.homeGoals >= 1 && match.awayGoals >= 1) goals.btts += 1;
   }
 
   return {
+    source: "LEGACY_BACKTEST",
+    canChangeModelStatus: false,
+    rows: collectRows ? rows : [],
     dataBreakdown,
     skippedInsufficientSample,
     leakage: auditTemporalIntegrity(list),

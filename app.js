@@ -1428,18 +1428,25 @@ $("#historical-backtest-btn")?.addEventListener("click", () => {
     evaluated: backtest.dixonColes.evaluated,
     leaguesCovered: new Set(records.map((record) => Number(record.leagueId))).size,
     brier1X2: backtest.dixonColes.brier1X2,
-    logLoss1X2: backtest.dixonColes.logLoss1X2
+    logLoss1X2: backtest.dixonColes.logLoss1X2,
+    fromLegacyBacktest: true
   });
 
   const metric = (value) => (Number.isFinite(value) ? value.toFixed(4) : "N/D");
+  const thresholdNote = status.thresholdsMet
+    ? "Umbrales numéricos superados: solo indica que conviene abrir una revisión, no valida el modelo."
+    : "Umbrales numéricos no superados.";
+  const canBeValidated = status.isModelValidated === true && status.source === "WALK_FORWARD";
   container.innerHTML = `
+    <p class="historical-note">Diagnóstico interno: calcula con el motor del navegador sin bloques temporales ni comparación pareada. No es el backtest walk-forward del protocolo y no puede cambiar el estado del modelo.</p>
     <div class="historical-metrics">
       <span><b>${backtest.dixonColes.evaluated}</b> predicciones</span>
       <span>Brier <b>${metric(backtest.dixonColes.brier1X2)}</b></span>
       <span>Log-Loss <b>${metric(backtest.dixonColes.logLoss1X2)}</b></span>
       <span>ECE <b>${metric(backtest.dixonColes.ece1X2)}</b></span>
     </div>
-    <p class="historical-status ${status.isModelValidated ? "is-valid" : "is-invalid"}">${esc(status.label)}</p>
+    <p class="historical-status ${canBeValidated ? "is-valid" : "is-invalid"}">${esc(status.label)} <small>estado oficial</small></p>
+    <p class="historical-note">${esc(thresholdNote)}</p>
     <ul class="historical-seasons">${status.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`;
 });
 
