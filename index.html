@@ -116,6 +116,7 @@
           <div class="panel-head"><div><div class="eyebrow">FLUJO GUIADO</div><h3 id="match-report-title">Informe de partido</h3></div><span class="tag warning">MODELO NO VALIDADO</span></div>
           <p class="subtle">Elige dos equipos de tus históricos, la competición y el kickoff (fecha, hora y zona). Solo se evalúan los mercados con muestra suficiente; el resto se abstiene y explica qué importar. La referencia es la hora de inicio: ningún partido que empiece en ese instante cuenta como histórico.</p>
           <form id="match-report-form" class="form-grid">
+            <p id="report-dataset-hint" class="subtle tiny wide historical-import-status" aria-live="polite">Comprobando históricos guardados…</p>
             <label>Equipo local<input id="report-home" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 1"></label>
             <label>Equipo visitante<input id="report-away" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 5"></label>
             <label>Competición<select id="report-competition"><option value="">Todas las competiciones</option></select></label>

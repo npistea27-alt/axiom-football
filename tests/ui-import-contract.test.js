@@ -9,6 +9,7 @@ const sw = readFileSync("sw.js", "utf8");
 const css = readFileSync("styles.css", "utf8");
 const manualImport = readFileSync("engine/manual-import.js", "utf8");
 const bootstrap = readFileSync("engine/bootstrap.js", "utf8");
+const intake = readFileSync("engine/report-intake.js", "utf8");
 
 const REQUIRED_IDS = [
   "historical-import-form",
@@ -226,17 +227,21 @@ test("«Analizar partido» ejecuta el mismo motor que el formulario", () => {
   assert.match(app, /\[data-analyze-id\]/, "hay un listener de clic para el botón");
   assert.match(app, /if \(fixture\) analyzeFixture\(fixture\);/, "el clic llama al análisis compartido");
   assert.match(app, /function analyzeFixture\(fixture\)/, "existe el punto de entrada del botón");
-  assert.match(app, /const report = generateMatchReport\(\);/, "el botón usa el generador del formulario");
+  assert.match(app, /return generateMatchReport\(\);/, "el botón usa el generador del formulario");
   assert.doesNotMatch(app, /renderSelectedMatchAnalysis/, "no queda un segundo motor paralelo");
   assert.doesNotMatch(app, /analytics\.analyzeMatch\(\{\s*fixtureId/, "el botón no analiza por su cuenta");
-  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);[\s\S]{0,160}?generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
+  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", async \(event\) => \{\s*event\.preventDefault\(\);[\s\S]{0,160}?await generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
 });
 
 test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
   assert.match(app, /matchReport = null;\s*renderMatchReport\(null\);/, "no se reutiliza el informe anterior");
   assert.match(app, /lastMatchReport = null;/, "un informe limpiado no se puede guardar por error");
-  assert.match(app, /reportRequestProblems\(\{/, "se validan los datos antes de calcular");
-  assert.match(app, /summarizeReportProblems\(problems\)/, "se muestra qué falta, campo por campo");
+  assert.match(app, /prepareReportRequest\(\{/, "se validan los datos antes de calcular");
+  assert.match(intake, /reportRequestProblems\(\{/, "la validación vive en un módulo sin DOM");
+  assert.match(intake, /summarizeReportProblems\(problems\)/, "se muestra qué falta, campo por campo");
+  assert.match(app, /if \(!intake\.ok\)/, "no se calcula nada si la petición no es válida");
+  assert.match(app, /await ensureHistoricalDataset\(\)/, "el informe espera a los históricos antes de leer");
+  assert.match(app, /renderReportDatasetHint\(dataset\)/, "el formulario explica qué históricos ve");
   assert.match(bootstrap, /AXIOM_REPORT_REQUEST:[\s\S]*?kickoffPartsInZone:\s*request\.kickoffPartsInZone[\s\S]*?summarizeReportProblems:\s*request\.summarizeReportProblems/);
   assert.match(sw, /\.\/engine\/report-request\.js/, "el módulo nuevo entra en el shell precargado");
 });
