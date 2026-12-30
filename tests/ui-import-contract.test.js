@@ -229,7 +229,7 @@ test("«Analizar partido» ejecuta el mismo motor que el formulario", () => {
   assert.match(app, /const report = generateMatchReport\(\);/, "el botón usa el generador del formulario");
   assert.doesNotMatch(app, /renderSelectedMatchAnalysis/, "no queda un segundo motor paralelo");
   assert.doesNotMatch(app, /analytics\.analyzeMatch\(\{\s*fixtureId/, "el botón no analiza por su cuenta");
-  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);\s*generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
+  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);[\s\S]{0,160}?generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
 });
 
 test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
@@ -271,4 +271,30 @@ test("la caché en memoria se sincroniza tras importar, borrar y enriquecer", ()
   assert.match(source, afterReplaceAll, "la importación debe refrescar la caché en memoria");
   assert.match(source, afterClear, "borrar históricos debe vaciar también la caché");
   assert.match(source, afterStats, "enriquecer estadísticas debe refrescar la caché");
+});
+
+test("la lista de partidos históricos ofrece filtros y un botón Analizar", () => {
+  assert.match(html, /id="historical-matches-panel"/, "la vista Partidos publica el panel de históricos");
+  assert.match(html, /id="historical-matches-list"/, "existe el contenedor de la lista");
+  for (const id of ["hist-filter-query", "hist-filter-competition", "hist-filter-season", "hist-filter-date", "hist-filter-state"]) {
+    assert.match(html, new RegExp(`id="${id}"`), `el filtro ${id} está en el marcado`);
+  }
+  assert.match(app, /function renderHistoricalMatches\(\)/, "existe el renderizador de la lista");
+  assert.match(app, /data-analyze-historical="\$\{esc\(String\(row\.fixtureId\)\)\}"/, "cada partido publica su botón Analizar");
+  assert.match(app, /function analyzeHistoricalMatch\(fixtureId\)/, "el botón abre el informe retrospectivo");
+  assert.match(app, /historicalContext = \{ record \};/, "el informe se marca como histórico");
+  assert.match(app, /renderHistoricalMatches\(\);\n\}/, "la lista se refresca tras importar o borrar");
+});
+
+test("el navegador de históricos está registrado y precargado", () => {
+  assert.match(bootstrap, /\.\/historical-browser\.js/, "el módulo entra en ENGINE_MODULES");
+  assert.match(bootstrap, /AXIOM_HISTORICAL_BROWSER: \{[\s\S]*?buildRows: browser\.buildRows/, "el espacio AXIOM_HISTORICAL_BROWSER se publica");
+  assert.match(sw, /\.\/engine\/historical-browser\.js/, "el service worker precarga el módulo");
+});
+
+test("la vista Partidos explica por qué no hay calendario", () => {
+  assert.match(html, /id="fixtures-diagnostic"/, "hay un contenedor de diagnóstico");
+  assert.match(app, /function renderFixturesDiagnostic\(\)/, "se pinta el estado real de la conexión");
+  assert.match(app, /No se muestran encuentros inventados/, "el mensaje no promete datos que no existen");
+  assert.match(app, /data-retry-fixtures/, "el diagnóstico permite reintentar");
 });

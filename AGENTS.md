@@ -241,3 +241,18 @@
 - Cobertura de la fuente: goles, descanso, corners, tarjetas, faltas, tiros,
   tiros a puerta y fuera de juego. No hay mitades de corners/tarjetas ni
   jugadores: esos mercados se abstienen con motivo.
+
+## Vista Partidos
+
+- `#view-partidos` abre con la lista de históricos importados
+  (`engine/historical-browser.js` + `renderHistoricalMatches()`), no con el
+  formulario. El formulario está al final y sigue siendo el único punto de
+  cálculo (`generateMatchReport`).
+- El calendario de próximos encuentros depende del Worker: si la consulta falla,
+  `#fixtures-diagnostic` muestra el error real, la URL configurada y un botón
+  para reintentar. Nunca se rellenan huecos con partidos inventados.
+- Un partido histórico se analiza con `analyzeHistoricalMatch()`: rellena el
+  formulario en UTC, marca `historicalContext` y el informe sale con el aviso
+  «Informe retrospectivo · partido histórico».
+- La build de pruebas incluye `data/*.json` y el botón «Cargar paquetes
+  incluidos»; `probeBundledPackages()` lo oculta cuando no hay `data/_manifest.json`.

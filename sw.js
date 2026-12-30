@@ -1,4 +1,4 @@
-const CACHE = "axiom-football-shell-v29";
+const CACHE = "axiom-football-shell-v30";
 const CORE = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const CORE = [
   "./engine/odds-comparison.js",
   "./engine/team-strength.js",
   "./engine/team-resolver.js",
+  "./engine/historical-browser.js",
   "./engine/metrics.js",
   "./engine/historical-store.js",
   "./engine/historical-ingestion.js",

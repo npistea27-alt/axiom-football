@@ -33,7 +33,8 @@ export const ENGINE_MODULES = [
   { specifier: "./dashboard-metrics.js", label: "métricas del panel" },
   { specifier: "./odds-comparison.js", label: "comparador de cuotas" },
   { specifier: "./team-strength.js", label: "fuerza de equipos" },
-  { specifier: "./team-resolver.js", label: "resolución de equipos" }
+  { specifier: "./team-resolver.js", label: "resolución de equipos" },
+  { specifier: "./historical-browser.js", label: "navegador de históricos" }
 ];
 
 const MODULE_LABELS = new Map(ENGINE_MODULES.map((entry) => [entry.specifier, entry.label]));
@@ -109,6 +110,7 @@ function namespaces(loaded) {
   const odds = at("./odds-comparison.js");
   const strength = at("./team-strength.js");
   const teams = at("./team-resolver.js");
+  const browser = at("./historical-browser.js");
 
   return {
     AXIOM_ANALYTICS: {
@@ -141,6 +143,15 @@ function namespaces(loaded) {
       normalizeTeamText: teams.normalizeTeamText,
       resolveTeam: teams.resolveTeam,
       teamIndex: teams.teamIndex
+    },
+    AXIOM_HISTORICAL_BROWSER: {
+      buildRows: browser.buildRows,
+      filterMatches: browser.filterMatches,
+      matchState: browser.matchState,
+      sortMatches: browser.sortMatches,
+      stateLabel: browser.stateLabel,
+      summarize: browser.summarize,
+      toRow: browser.toRow
     },
     AXIOM_MARKETS: {
       DEFAULT_LINES: catalog.DEFAULT_LINES,

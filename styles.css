@@ -408,3 +408,61 @@
 .market-selector-item .tag {
   margin-left: auto;
 }
+
+/* Partidos históricos: filtros, tarjetas y diagnóstico del calendario. */
+.historical-filter-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.historical-filter-row input[type="date"] {
+  min-width: 9.5rem;
+}
+
+.historical-match .fixture-score {
+  font-variant-numeric: tabular-nums;
+}
+
+.fixtures-diagnostic {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warning, #d08a1e);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.fixtures-diagnostic-body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.fixtures-diagnostic-body p {
+  margin: 4px 0 0;
+}
+
+.report-historical-banner {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent, #3aa675);
+  border-radius: 12px;
+  background: var(--panel-soft, rgba(58, 166, 117, 0.08));
+  padding: 10px 12px;
+  margin: 10px 0;
+}
+
+.report-historical-banner p {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted, #8b98a5);
+}
+
+@media (max-width: 640px) {
+  .historical-filter-row input,
+  .historical-filter-row select,
+  .historical-filter-row button {
+    width: 100%;
+  }
+}

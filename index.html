@@ -89,7 +89,29 @@
       </section>
 
       <section class="view" id="view-partidos">
+        <div class="section-heading"><div><div class="eyebrow">PARTIDOS</div><h3>Partidos disponibles</h3></div><span class="tag neutral">DATOS REALES</span></div>
+        
+        <section class="panel" id="historical-matches-panel">
+          <div class="panel-head"><div><div class="eyebrow">PARTIDOS YA JUGADOS</div><h3>Históricos importados</h3></div><div class="panel-head-actions"><span class="tag neutral" id="historical-matches-tag">0 PARTIDOS</span><button class="secondary-btn small" type="button" id="historical-load-bundled" hidden>Cargar paquetes incluidos</button></div></div>
+          <p class="subtle">Partidos reales ya finalizados que alimentan los modelos. Al pulsar «Analizar» se genera un informe retrospectivo con los datos anteriores al kickoff; no es una recomendación de apuesta.</p>
+          <div class="filter-row historical-filter-row">
+            <input id="hist-filter-query" type="search" placeholder="Buscar equipo o competición…" aria-label="Buscar en históricos">
+            <select id="hist-filter-competition" aria-label="Competición"><option value="">Todas las competiciones</option></select>
+            <select id="hist-filter-season" aria-label="Temporada"><option value="">Todas las temporadas</option></select>
+            <input id="hist-filter-date" type="date" aria-label="Fecha">
+            <select id="hist-filter-state" aria-label="Estado"><option value="">Todos los estados</option><option value="FINISHED">Finalizado</option><option value="LIVE">En directo</option><option value="SCHEDULED">Programado</option></select>
+            <button id="hist-filter-clear" class="secondary-btn" type="button">Limpiar filtros</button>
+          </div>
+          <p id="historical-matches-status" class="historical-import-status" aria-live="polite">Sin históricos importados. Se guardan solo en este dispositivo.</p>
+          <div id="historical-matches-list" class="fixtures-groups"></div>
+        </section>
         <div class="section-heading"><div><div class="eyebrow">AGENDA DE COMPETICIONES</div><h3>Partidos próximos</h3></div><span class="tag neutral">PRÓXIMAS 24 H</span></div>
+        <div id="fixtures-diagnostic" class="fixtures-diagnostic" hidden></div>
+        <div class="filter-row">
+          <input id="fixture-search" type="search" placeholder="Buscar equipo o competición…" aria-label="Buscar partidos">
+          <select id="competition-filter"><option value="">Todas las competiciones</option><option>Champions League</option><option>Premier League</option><option>LaLiga</option><option>Serie A</option><option>Bundesliga</option><option>Liga colombiana</option><option>Ligue 1</option><option>Copa Libertadores</option><option>Copa Sudamericana</option></select>
+        </div>
+        <div id="fixtures-list" class="empty-state large"><div class="empty-icon">◷</div><h3>Esperando calendario verificado</h3><p>Cuando la fuente deportiva esté conectada, aquí aparecerán los partidos de las próximas 24 horas, agrupados por competición y hora de Colombia.</p><button class="secondary-btn" data-go="sistema">Ver estado de conexión</button></div>
         <section class="panel match-report-panel" aria-labelledby="match-report-title">
           <div class="panel-head"><div><div class="eyebrow">FLUJO GUIADO</div><h3 id="match-report-title">Informe de partido</h3></div><span class="tag warning">MODELO NO VALIDADO</span></div>
           <p class="subtle">Elige dos equipos de tus históricos, la competición y el kickoff (fecha, hora y zona). Solo se evalúan los mercados con muestra suficiente; el resto se abstiene y explica qué importar. La referencia es la hora de inicio: ningún partido que empiece en ese instante cuenta como histórico.</p>
@@ -125,11 +147,6 @@
           <p id="match-report-status" class="historical-import-status" aria-live="polite">Selecciona un partido para generar el informe.</p>
           <div id="match-report-output" aria-live="polite"></div>
         </section>
-        <div class="filter-row">
-          <input id="fixture-search" type="search" placeholder="Buscar equipo o competición…" aria-label="Buscar partidos">
-          <select id="competition-filter"><option value="">Todas las competiciones</option><option>Champions League</option><option>Premier League</option><option>LaLiga</option><option>Serie A</option><option>Bundesliga</option><option>Liga colombiana</option><option>Ligue 1</option><option>Copa Libertadores</option><option>Copa Sudamericana</option></select>
-        </div>
-        <div id="fixtures-list" class="empty-state large"><div class="empty-icon">◷</div><h3>Esperando calendario verificado</h3><p>Cuando la fuente deportiva esté conectada, aquí aparecerán los partidos de las próximas 24 horas, agrupados por competición y hora de Colombia.</p><button class="secondary-btn" data-go="sistema">Ver estado de conexión</button></div>
         <section id="match-analysis-container" class="match-analysis-container" aria-live="polite"></section>
         <section class="panel manual-analysis-panel" aria-labelledby="manual-analysis-title">
           <div class="panel-head"><div><div class="eyebrow">ANÁLISIS MANUAL AXIOM</div><h3 id="manual-analysis-title">Analizar cualquier partido</h3></div><span class="tag warning">MODELO EXPERIMENTAL</span></div>

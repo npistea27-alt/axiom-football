@@ -43,6 +43,7 @@ const STATUS_LABELS = {
 };
 
 let allFixtures = [];
+let lastFixturesError = null;
 let lastRefreshAt = 0;
 let lastFixturesMeta = null;
 let currentView = null;
@@ -500,12 +501,19 @@ function renderFixturesList(fixtures, { query = "", selectedComp = "" } = {}) {
 
   container.className = "empty-state large";
   if (!API_BASE) {
-    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia. También puedes importar históricos en Historial y analizar desde ahí.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia. Mientras tanto puedes importar históricos en Sistema → Importación manual de históricos y analizarlos desde «Históricos importados».</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
     const btn = container.querySelector("[data-go-inline]");
     if (btn) btn.addEventListener("click", () => showView("sistema"));
     return;
   }
-  container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada. Importa históricos en Historial para analizar un partido con datos locales.</p>`;
+  if (lastFixturesError) {
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Calendario no disponible</h3><p>El Worker no devolvió encuentros (ver el aviso de conexión arriba). Los partidos analizables ahora mismo son los de «Históricos importados».</p><button class="secondary-btn" type="button" data-scroll-historical>Ver históricos</button>`;
+    container.querySelector("[data-scroll-historical]")?.addEventListener("click", () => {
+      $("#historical-matches-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return;
+  }
+  container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada. Importa históricos en Sistema → Importación manual de históricos para analizar un partido con datos locales.</p>`;
 }
 
 function renderFixtureCards(container, fixtures, { heading = "", note = "" } = {}) {
@@ -624,8 +632,33 @@ function updateSystemCard(health, fixturesMeta, errMessage) {
   }
 }
 
+function renderFixturesDiagnostic() {
+  const el = $("#fixtures-diagnostic");
+  if (!el) return;
+  if (!lastFixturesError) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = `<div class="fixtures-diagnostic-body">
+    <div><b>Calendario de próximos encuentros no disponible</b>
+      <p>${esc(lastFixturesError.message)}</p>
+      <p class="subtle tiny">Fuente configurada: <code>${esc(lastFixturesError.apiBase || "sin configurar")}</code> · Última comprobación: ${esc(lastFixturesError.at)} · No se muestran encuentros inventados: mientras el Worker no responda, los partidos analizables son los históricos importados.</p>
+    </div>
+    <button class="secondary-btn" type="button" data-retry-fixtures>Reintentar</button>
+  </div>`;
+  el.querySelector("[data-retry-fixtures]")?.addEventListener("click", () => loadData(true));
+}
+
+function setFixturesError(message) {
+  lastFixturesError = message ? { message, apiBase: API_BASE, at: new Date().toLocaleString("es-CO") } : null;
+  renderFixturesDiagnostic();
+}
+
 async function loadData(isManual = false) {
   if (!API_BASE) {
+    setFixturesError("No hay URL de Worker configurada (config.js → apiBaseUrl).");
     renderCoverage([]);
     renderRadar([], null);
     renderFixturesList([]);
@@ -667,6 +700,7 @@ async function loadData(isManual = false) {
         : "";
       const errMsg = `${body.error || `Error HTTP ${fRes.status}`}${waitMsg}${retainedNote}`;
       setConnectionPill(fRes.status === 429 ? "EN PAUSA (LÍMITE)" : "ERROR CONEXIÓN", "error");
+      setFixturesError(`El Worker respondió HTTP ${fRes.status}: ${body.error || "sin detalle"}.${waitMsg}`);
       setInicioNotice("No se pudieron actualizar los partidos", errMsg);
       updateSystemCard(health, body.cache || null, errMsg);
       renderFixturesList(allFixtures);
@@ -702,6 +736,7 @@ async function loadData(isManual = false) {
         : `${allFixtures.length} partidos detectados en las próximas 24 horas (hora Colombia). Las estadísticas avanzadas, cuotas multicasa y revisión T−30 siguen pendientes.`
     );
 
+    setFixturesError(null);
     renderCoverage(allFixtures);
     updateDashboardMetrics(allFixtures);
     renderRadar(allFixtures, lastFixturesMeta);
@@ -716,6 +751,7 @@ async function loadData(isManual = false) {
       ? `La consulta al Worker superó el tiempo máximo (${Math.round(REQUEST_TIMEOUT_MS / 1000)}s).${retainedNote}`
       : `No fue posible contactar el Worker configurado. Verifica la URL en config.js y CORS.${retainedNote}`;
     setConnectionPill(isTimeout ? "TIMEOUT CONEXIÓN" : "OFFLINE / ERROR", "error");
+    setFixturesError(errMsg);
     setInicioNotice(isTimeout ? "Tiempo de espera agotado" : "Error de conexión con el Worker", errMsg);
     updateSystemCard(health, null, errMsg);
   }
@@ -1211,6 +1247,7 @@ async function refreshHistoricalViews() {
   updateDashboardMetrics();
   refreshMatchReportOptions();
   renderFixturesList(allFixtures);
+  renderHistoricalMatches();
 }
 
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -1695,6 +1732,260 @@ async function copyMatchReport() {
   }
 }
 
+
+/* ---------------------------------------------------------------------------
+ * Partidos históricos: lista seleccionable.
+ * El calendario de próximos encuentros depende del Worker; cuando no responde
+ * la única fuente de partidos reales son los históricos importados. Se listan
+ * con filtros y cada tarjeta abre un informe retrospectivo etiquetado.
+ * ------------------------------------------------------------------------- */
+
+let historicalContext = null;
+let pendingHistoricalAnalyze = false;
+
+function readHistoricalFilters() {
+  return {
+    query: ($("#hist-filter-query")?.value || "").trim(),
+    leagueId: $("#hist-filter-competition")?.value || "",
+    season: $("#hist-filter-season")?.value || "",
+    date: $("#hist-filter-date")?.value || "",
+    state: $("#hist-filter-state")?.value || ""
+  };
+}
+
+function clearHistoricalFilters() {
+  for (const selector of ["#hist-filter-query", "#hist-filter-competition", "#hist-filter-season", "#hist-filter-date", "#hist-filter-state"]) {
+    const el = $(selector);
+    if (el) el.value = "";
+  }
+  renderHistoricalMatches();
+}
+
+function syncHistoricalSelect(selector, placeholder, options, current) {
+  const el = $(selector);
+  if (!el) return;
+  el.innerHTML = [`<option value="">${esc(placeholder)}</option>`]
+    .concat(options.map(([value, label]) => `<option value="${esc(String(value))}">${esc(label)}</option>`))
+    .join("");
+  el.value = [...el.options].some((option) => option.value === String(current ?? "")) ? String(current) : "";
+}
+
+function renderHistoricalCard(row) {
+  return `<article class="fixture-card historical-match">
+    <div class="fixture-meta">
+      <span>${esc(row.leagueLabel)} · ${esc(String(row.season ?? ""))}</span>
+      <span class="tag neutral">HISTÓRICO</span>
+    </div>
+    <div class="fixture-teams">
+      <div class="fixture-team"><span class="fixture-fallback">${esc(teamInitials(row.homeTeamName))}</span><span class="fixture-name">${esc(row.homeTeamName)}</span></div>
+      <span class="fixture-score">${esc(row.score)}</span>
+      <div class="fixture-team away"><span class="fixture-name">${esc(row.awayTeamName)}</span><span class="fixture-fallback">${esc(teamInitials(row.awayTeamName))}</span></div>
+    </div>
+    <div class="fixture-meta">
+      <span>${esc(formatBogotaKickoff(row.date))}</span>
+      <span class="tag ${row.state === "FINISHED" ? "neutral" : statusBadgeClass(row.state === "LIVE" ? "1H" : "NS")}">${esc(row.stateLabel)}</span>
+    </div>
+    <div class="fixture-actions">
+      ${row.analyzable
+        ? `<button class="secondary-btn analyze-fixture-btn" type="button" data-analyze-historical="${esc(String(row.fixtureId))}">Analizar</button>`
+        : `<span class="subtle tiny">Sin resultado final: no analizable</span>`}
+    </div>
+  </article>`;
+}
+
+function renderHistoricalMatches() {
+  const list = $("#historical-matches-list");
+  const status = $("#historical-matches-status");
+  const tag = $("#historical-matches-tag");
+  if (!list || !status) return;
+
+  const api = window.AXIOM_HISTORICAL_BROWSER;
+  const dataset = readHistoricalDataset();
+
+  if (!api || typeof api.buildRows !== "function") {
+    if (tag) { tag.textContent = "SIN MÓDULO"; tag.className = "tag warning"; }
+    status.textContent = "El navegador de históricos no está disponible.";
+    list.className = "empty-state large";
+    list.innerHTML = `<div class="empty-icon">◷</div><h3>Navegador de históricos no disponible</h3><p>No se cargó <code>engine/historical-browser.js</code>. Abre «Sistema» para ver el diagnóstico del motor y reintentar la carga.</p><button class="secondary-btn" type="button" data-goto-system>Ver estado del sistema</button>`;
+    list.querySelector("[data-goto-system]")?.addEventListener("click", () => showView("sistema"));
+    return;
+  }
+
+  const filters = readHistoricalFilters();
+  const { rows, summary } = api.buildRows(dataset, filters, leagueName);
+
+  syncHistoricalSelect("#hist-filter-competition", "Todas las competiciones", summary.competitions.map((entry) => [entry.leagueId, entry.label]), filters.leagueId);
+  syncHistoricalSelect("#hist-filter-season", "Todas las temporadas", summary.seasons.map((season) => [season, String(season)]), filters.season);
+
+  if (tag) {
+    tag.textContent = `${summary.total} ${summary.total === 1 ? "PARTIDO" : "PARTIDOS"}`;
+    tag.className = "tag neutral";
+  }
+
+  if (summary.total === 0) {
+    status.textContent = "Sin partidos históricos importados en este dispositivo.";
+    list.className = "empty-state large";
+    list.innerHTML = `<div class="empty-icon">⇪</div><h3>No hay partidos que analizar</h3><p>El calendario de próximos encuentros depende del Worker y ahora mismo no está disponible. La fuente de partidos reales son tus históricos: importa un paquete JSON en <b>Sistema → Importación manual de históricos</b> (por ejemplo <code>E0-2425.json</code>).</p><button class="secondary-btn" type="button" data-goto-import>Ir a importar históricos</button>`;
+    list.querySelector("[data-goto-import]")?.addEventListener("click", () => {
+      showView("sistema");
+      document.querySelector(".historical-import-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return;
+  }
+
+  if (rows.length === 0) {
+    status.textContent = `${summary.total} partidos guardados; ninguno coincide con los filtros.`;
+    list.className = "empty-state large";
+    list.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>Cambia la competición, la temporada o la fecha.</p><button class="secondary-btn" type="button" data-clear-historical-filters>Limpiar filtros</button>`;
+    list.querySelector("[data-clear-historical-filters]")?.addEventListener("click", clearHistoricalFilters);
+    return;
+  }
+
+  const analyzableRows = rows.filter((row) => row.analyzable).length;
+  const competitionsLabel = `${summary.competitions.length} ${summary.competitions.length === 1 ? "competición" : "competiciones"}`;
+  status.textContent = `${rows.length} de ${summary.total} partidos · ${analyzableRows} analizables · ${summary.teams} equipos · ${competitionsLabel} · ${summary.withStats} con estadísticas`;
+  list.className = "fixtures-groups";
+  const visible = rows.slice(0, 60);
+  list.innerHTML = `<div class="fixtures-grid">${visible.map(renderHistoricalCard).join("")}</div>${
+    rows.length > visible.length
+      ? `<p class="subtle tiny">Mostrando los ${visible.length} más recientes de ${rows.length}. Usa los filtros para acotar.</p>`
+      : ""
+  }`;
+}
+
+/**
+ * Rellena el formulario con un partido ya jugado y genera el informe. La zona
+ * se fija en UTC porque la fecha del histórico es un instante absoluto.
+ */
+function analyzeHistoricalMatch(fixtureId) {
+  const record = readHistoricalDataset().find((entry) => String(entry.fixtureId) === String(fixtureId));
+  if (!record) {
+    setMatchReportStatus("No se encontró ese partido en los históricos guardados.", "warning");
+    return;
+  }
+  const iso = String(record.date || "");
+  const day = /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "";
+  const clock = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso) ? iso.slice(11, 16) : "12:00";
+  if (!day) {
+    setMatchReportStatus("Ese partido no tiene fecha utilizable en los históricos.", "warning");
+    return;
+  }
+
+  const home = $("#report-home");
+  const away = $("#report-away");
+  const competition = $("#report-competition");
+  const season = $("#report-season");
+  const date = $("#report-date");
+  const time = $("#report-time");
+  const zone = $("#report-zone");
+  if (home) home.value = record.homeTeamName || String(record.homeTeamId);
+  if (away) away.value = record.awayTeamName || String(record.awayTeamId);
+  if (competition) competition.value = [...competition.options].some((option) => option.value === String(record.leagueId)) ? String(record.leagueId) : "";
+  if (season) season.value = [...season.options].some((option) => option.value === String(record.season)) ? String(record.season) : "";
+  if (date) date.value = day;
+  if (time) time.value = clock;
+  if (zone) zone.value = "UTC";
+
+  historicalContext = { record };
+  pendingHistoricalAnalyze = true;
+  $("#match-report-form")?.requestSubmit();
+  $("#match-report-output")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderHistoricalBanner() {
+  if (!historicalContext?.record) return "";
+  const record = historicalContext.record;
+  const played = `${record.homeTeamName} ${record.homeGoals}–${record.awayGoals} ${record.awayTeamName}`;
+  return `<div class="report-historical-banner"><b>Informe retrospectivo · partido histórico</b><p>${esc(played)} · ${esc(formatBogotaKickoff(record.date))} — las probabilidades usan solo datos anteriores al kickoff; el resultado real se muestra como comprobación, no como recomendación.</p></div>`;
+}
+
+const BUNDLED_PACKAGES = [
+  "E0-2324.json", "E0-2425.json",
+  "SP1-2324.json", "SP1-2425.json",
+  "D1-2324.json", "D1-2425.json",
+  "F1-2324.json", "F1-2425.json",
+  "I1-2324.json", "I1-2425.json"
+];
+
+/**
+ * Los paquetes viajan junto a la aplicación solo en la build de pruebas. El
+ * botón se muestra únicamente si `data/_manifest.json` existe, para no ofrecer
+ * una acción rota en producción.
+ */
+async function probeBundledPackages() {
+  const button = $("#historical-load-bundled");
+  if (!button) return;
+  try {
+    const response = await fetch("./data/_manifest.json", { method: "HEAD", cache: "no-store" });
+    button.hidden = !response.ok;
+  } catch {
+    button.hidden = true;
+  }
+}
+
+async function loadBundledPackages() {
+  const button = $("#historical-load-bundled");
+  const importApi = window.AXIOM_IMPORT;
+  if (!importApi?.buildImportPreview || !importApi?.applyImport) {
+    setHistoricalImportStatus("El módulo de importación no está disponible.", "error");
+    return;
+  }
+  const originalLabel = button?.textContent || "Cargar paquetes incluidos";
+  if (button) { button.disabled = true; button.textContent = "Cargando…"; }
+  try {
+    let merged = readHistoricalDataset();
+    let loaded = 0;
+    let accepted = 0;
+    for (const name of BUNDLED_PACKAGES) {
+      let content;
+      try {
+        const response = await fetch(`./data/${name}`, { cache: "no-store" });
+        if (!response.ok) continue;
+        content = await response.text();
+      } catch {
+        continue;
+      }
+      const preview = await importApi.buildImportPreview({ content, fileName: name, existingRecords: merged });
+      if (!preview?.ok) continue;
+      merged = importApi.applyImport(preview, merged).records;
+      loaded += 1;
+      accepted += preview.summary.accepted;
+    }
+    if (loaded === 0) {
+      setHistoricalImportStatus("No se encontraron paquetes de datos junto a la aplicación.", "error");
+      return;
+    }
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.replaceAll(merged);
+    historicalCache = merged;
+    await refreshHistoricalViews();
+    setHistoricalImportStatus(
+      `Paquetes cargados: ${loaded} archivos, ${accepted} partidos aceptados. Total: ${merged.length}. Procedencia declarada por el usuario, no verificada.`,
+      "ok"
+    );
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudieron cargar los paquetes incluidos.", "error");
+  } finally {
+    if (button) { button.disabled = false; button.textContent = originalLabel; }
+  }
+}
+
+$("#historical-load-bundled")?.addEventListener("click", loadBundledPackages);
+
+$("#historical-matches-list")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-analyze-historical]");
+  if (button) analyzeHistoricalMatch(button.dataset.analyzeHistorical);
+});
+
+for (const selector of ["#hist-filter-query", "#hist-filter-competition", "#hist-filter-season", "#hist-filter-date", "#hist-filter-state"]) {
+  const el = $(selector);
+  if (!el) continue;
+  el.addEventListener("input", () => renderHistoricalMatches());
+  el.addEventListener("change", () => renderHistoricalMatches());
+}
+
+$("#hist-filter-clear")?.addEventListener("click", clearHistoricalFilters);
+
 function renderMatchReport(report) {
   const output = $("#match-report-output");
   if (!output) return;
@@ -1755,6 +2046,7 @@ function renderMatchReport(report) {
         <button class="secondary-btn small" type="button" data-report-action="copy">Copiar informe</button>
       </div>
     </div>
+    ${renderHistoricalBanner()}
     ${blockedBanner(report)}
     ${notes}
     ${traceabilityBlock(report)}
@@ -1866,6 +2158,8 @@ $("#report-log-list")?.addEventListener("click", (event) => {
 
 $("#match-report-form")?.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (!pendingHistoricalAnalyze) historicalContext = null;
+  pendingHistoricalAnalyze = false;
   generateMatchReport();
 });
 
@@ -2259,6 +2553,8 @@ $("#historical-stats-confirm-btn")?.addEventListener("click", async () => {
 });
 
 window.addEventListener("axiom:history-ready", () => { refreshHistoricalViews(); });
+
+probeBundledPackages();
 
 ["axiom:engine-ready", "axiom:engine-failed", "axiom:engine-loading"].forEach((type) => {
   window.addEventListener(type, () => {
