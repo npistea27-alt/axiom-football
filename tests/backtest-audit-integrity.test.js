@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runWalkForward } from "../backtest/lib/walk-forward.js";
+import { runWalkForward, verdictFor } from "../backtest/lib/walk-forward.js";
 import { createBaselineTracker } from "../backtest/lib/baselines.js";
 import { pairedDeltaFromPairs } from "../backtest/lib/metrics.js";
 import { engineFingerprint, harnessFingerprint, runChecksumOf } from "../backtest/lib/identity.js";
@@ -111,6 +111,51 @@ test("la contabilidad de pushes, abstenciones y no liquidables cuadra", () => {
   );
   assert.equal(pairedDeltaFromPairs([]).n, 0);
   assert.equal(pairedDeltaFromPairs([{ brier: 0.2, logLoss: 0.1 }]).n, 1);
+});
+
+test("el motivo del veredicto describe el intervalo real", () => {
+  const model = { n: 500, brier: 0.30, logLoss: 0.60 };
+  const baseline = { n: 500, brier: 0.34, logLoss: 0.66 };
+  const criteria = { minObservations: 100 };
+
+  const excluye = verdictFor(model, baseline, {
+    brierDelta: -0.04,
+    logLossDelta: -0.06,
+    deltaCI: { lower: -0.07, upper: -0.01, blocks: 12 }
+  }, criteria);
+  assert.equal(excluye.state, "NO_VALIDADO", "un buen resultado nunca valida por sí solo");
+  assert.match(excluye.reason, /excluye cero/);
+
+  const incluye = verdictFor(model, baseline, {
+    brierDelta: -0.04,
+    logLossDelta: -0.06,
+    deltaCI: { lower: -0.09, upper: 0.02, blocks: 12 }
+  }, criteria);
+  assert.equal(incluye.state, "NO_VALIDADO");
+  assert.match(incluye.reason, /incluye cero/);
+
+  const sinIntervalo = verdictFor(model, baseline, { brierDelta: -0.04, logLossDelta: -0.06 }, criteria);
+  assert.equal(sinIntervalo.state, "NO_VALIDADO");
+  assert.match(sinIntervalo.reason, /incluye cero/);
+});
+
+test("el veredicto del runner usa el mismo intervalo que publica", () => {
+  const result = run(makeLeagueSchedule(SCHEDULE));
+  let comprobados = 0;
+  for (const entry of Object.values(result.metrics)) {
+    const delta = entry.delta;
+    if (!(delta.brierDelta < 0 && delta.logLossDelta < 0)) continue;
+    const ci = delta.deltaCI ?? {};
+    const excludesZero = Number.isFinite(ci.lower) && Number.isFinite(ci.upper) && (ci.upper < 0 || ci.lower > 0);
+    assert.equal(
+      entry.verdict.reason.includes("excluye cero"),
+      excludesZero,
+      `${entry.marketId}: el motivo debe coincidir con el intervalo publicado`
+    );
+    assert.equal(entry.verdict.state, "NO_VALIDADO");
+    comprobados += 1;
+  }
+  assert.ok(comprobados > 0, "el fixture debe tener mercados que mejoran al baseline");
 });
 
 test("mutar resultados futuros no cambia ni predicciones ni baselines pasados", () => {

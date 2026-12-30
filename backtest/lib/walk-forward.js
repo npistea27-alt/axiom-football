@@ -444,25 +444,27 @@ export function runWalkForward({ records, config, onBlock = null }) {
     const uniform = aggregateObservations(store.uniform);
     const delta = pairedDeltaFromPairs(store.pairs);
     const series = blockSeries.get(marketId) ?? [];
+    // El veredicto necesita el intervalo: se calcula antes y se pasa completo.
+    const deltaWithInterval = {
+      ...delta,
+      brierCI: blockBootstrap(series, {
+        iterations: config.bootstrap?.iterations ?? 2000,
+        seed: config.bootstrap?.seed ?? 1,
+        confidence: config.bootstrap?.confidence ?? 0.95
+      }),
+      deltaCI: blockBootstrap(pairedSeriesByMarket.get(marketId) ?? [], {
+        iterations: config.bootstrap?.iterations ?? 2000,
+        seed: (config.bootstrap?.seed ?? 1) + 7,
+        confidence: config.bootstrap?.confidence ?? 0.95
+      })
+    };
     metrics[marketId] = {
       ...store.meta,
       model,
       baseline: { name: "HISTORICAL_FREQUENCY", ...baseline },
       uniform: { name: UNIFORM_BASELINE, ...uniform },
-      delta: {
-        ...delta,
-        brierCI: blockBootstrap(series, {
-          iterations: config.bootstrap?.iterations ?? 2000,
-          seed: config.bootstrap?.seed ?? 1,
-          confidence: config.bootstrap?.confidence ?? 0.95
-        }),
-        deltaCI: blockBootstrap(pairedSeriesByMarket.get(marketId) ?? [], {
-          iterations: config.bootstrap?.iterations ?? 2000,
-          seed: (config.bootstrap?.seed ?? 1) + 7,
-          confidence: config.bootstrap?.confidence ?? 0.95
-        })
-      },
-      verdict: verdictFor(model, baseline, delta, config.criteria ?? {})
+      delta: deltaWithInterval,
+      verdict: verdictFor(model, baseline, deltaWithInterval, config.criteria ?? {})
     };
   }
 
@@ -511,7 +513,17 @@ export function verdictFor(model, baseline, delta, criteria = {}) {
     return { state: "NO_VALIDADO", reason: "Sin baseline comparable." };
   }
   if (delta.brierDelta < 0 && delta.logLossDelta < 0) {
-    return { state: "NO_VALIDADO", reason: "Supera al baseline en Brier y log-loss, pero no hay criterio aprobado ni intervalo de confianza suficiente." };
+    // El motivo debe describir la situación real: excluir cero del intervalo
+    // no es lo mismo que un intervalo que lo incluye.
+    const ci = delta.deltaCI ?? {};
+    const excludesZero =
+      Number.isFinite(ci.lower) && Number.isFinite(ci.upper) && (ci.upper < 0 || ci.lower > 0);
+    return {
+      state: "NO_VALIDADO",
+      reason: excludesZero
+        ? "Mejora al baseline y el intervalo del delta excluye cero, pero no hay criterio aprobado ni revisión humana registrada."
+        : "Mejora al baseline en Brier y log-loss, pero el intervalo del delta incluye cero y no hay criterio aprobado."
+    };
   }
   return { state: "NO_SUPERA_BASELINE", reason: "No mejora al baseline histórico en Brier y log-loss." };
 }
