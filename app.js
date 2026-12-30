@@ -2058,20 +2058,48 @@ const BUNDLED_PACKAGES = [
   "I1-2324.json", "I1-2425.json"
 ];
 
+let bundledPackages = [];
+
+/** Lista declarada en `data/_manifest.json`, si existe y es válida. */
+async function manifestPackages() {
+  try {
+    const response = await fetch("./data/_manifest.json", { cache: "no-store" });
+    if (!response.ok) return [];
+    const manifest = await response.json();
+    const list = Array.isArray(manifest) ? manifest : manifest.packages || manifest.files || [];
+    return list
+      .map((entry) => (typeof entry === "string" ? entry : entry?.name ?? entry?.file))
+      .filter((name) => typeof name === "string" && /^[\w.-]+\.json$/.test(name));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Los paquetes viajan junto a la aplicación solo en la build de pruebas. El
- * botón se muestra únicamente si `data/_manifest.json` existe, para no ofrecer
- * una acción rota en producción.
+ * manifiesto manda; si falta, se comprueban los nombres conocidos uno a uno,
+ * de modo que el botón aparece siempre que haya datos y nunca ofrece una
+ * acción rota.
  */
 async function probeBundledPackages() {
   const button = $("#historical-load-bundled");
-  if (!button) return;
-  try {
-    const response = await fetch("./data/_manifest.json", { method: "HEAD", cache: "no-store" });
-    button.hidden = !response.ok;
-  } catch {
-    button.hidden = true;
+  const declared = await manifestPackages();
+  if (declared.length) {
+    bundledPackages = declared;
+  } else {
+    const reachable = [];
+    for (const name of BUNDLED_PACKAGES) {
+      try {
+        const response = await fetch(`./data/${name}`, { method: "HEAD", cache: "no-store" });
+        if (response.ok) reachable.push(name);
+      } catch {
+        // Paquete ausente: se prueba el siguiente.
+      }
+    }
+    bundledPackages = reachable;
   }
+  if (button) button.hidden = bundledPackages.length === 0;
+  return bundledPackages;
 }
 
 async function loadBundledPackages() {
@@ -2081,37 +2109,57 @@ async function loadBundledPackages() {
     setHistoricalImportStatus("El módulo de importación no está disponible.", "error");
     return;
   }
+  const packages = bundledPackages.length ? bundledPackages : await probeBundledPackages();
+  if (!packages.length) {
+    setHistoricalImportStatus(
+      "No hay paquetes de datos en ./data/: falta _manifest.json y ningún paquete conocido responde. Importa el JSON desde el archivo local.",
+      "error"
+    );
+    return;
+  }
   const originalLabel = button?.textContent || "Cargar paquetes incluidos";
   if (button) { button.disabled = true; button.textContent = "Cargando…"; }
   try {
+    await ensureHistoricalDataset();
     let merged = readHistoricalDataset();
     let loaded = 0;
     let accepted = 0;
-    for (const name of BUNDLED_PACKAGES) {
+    const skipped = [];
+    for (const name of packages) {
       let content;
       try {
         const response = await fetch(`./data/${name}`, { cache: "no-store" });
-        if (!response.ok) continue;
+        if (!response.ok) { skipped.push(`${name} (HTTP ${response.status})`); continue; }
         content = await response.text();
-      } catch {
+      } catch (error) {
+        skipped.push(`${name} (${error?.message || "error de red"})`);
         continue;
       }
       const preview = await importApi.buildImportPreview({ content, fileName: name, existingRecords: merged });
-      if (!preview?.ok) continue;
+      if (!preview?.ok) { skipped.push(`${name} (formato no reconocido)`); continue; }
       merged = importApi.applyImport(preview, merged).records;
       loaded += 1;
       accepted += preview.summary.accepted;
     }
     if (loaded === 0) {
-      setHistoricalImportStatus("No se encontraron paquetes de datos junto a la aplicación.", "error");
+      setHistoricalImportStatus(`No se pudo cargar ningún paquete. ${skipped.join(" · ")}`, "error");
       return;
     }
-    await initHistoricalStore();
-    if (datasetStore) await datasetStore.replaceAll(merged);
-    historicalCache = merged;
+    if (!datasetStore) {
+      throw new Error("El almacenamiento local no está disponible: los partidos no se guardarían.");
+    }
+    await datasetStore.replaceAll(merged);
+    const status = datasetStore.status?.() || {};
+    if (status.error) throw new Error(`No se pudo guardar el dataset: ${status.error}`);
+    if (status.count !== merged.length) {
+      throw new Error(`Se guardaron ${status.count} de ${merged.length} partidos.`);
+    }
+    historicalCache = datasetStore.getAll();
     await refreshHistoricalViews();
     setHistoricalImportStatus(
-      `Paquetes cargados: ${loaded} archivos, ${accepted} partidos aceptados. Total: ${merged.length}. Procedencia declarada por el usuario, no verificada.`,
+      `Paquetes cargados: ${loaded} archivo(s), ${accepted} partidos aceptados. Total guardado: ${status.count}. Procedencia declarada por el usuario, no verificada.${
+        skipped.length ? ` Omitidos: ${skipped.join(" · ")}` : ""
+      }${status.warning ? ` ${status.warning}` : ""}`,
       "ok"
     );
   } catch (error) {
