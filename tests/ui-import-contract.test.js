@@ -1,0 +1,273 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync("index.html", "utf8");
+const app = readFileSync("app.js", "utf8");
+const matchReport = readFileSync("engine/match-report.js", "utf8");
+const sw = readFileSync("sw.js", "utf8");
+const css = readFileSync("styles.css", "utf8");
+const manualImport = readFileSync("engine/manual-import.js", "utf8");
+const bootstrap = readFileSync("engine/bootstrap.js", "utf8");
+
+const REQUIRED_IDS = [
+  "historical-import-form",
+  "historical-json-file",
+  "historical-format",
+  "historical-csv-delimiter",
+  "historical-source-confirm",
+  "historical-confirm-btn",
+  "historical-cancel-btn",
+  "historical-clear-btn",
+  "historical-import-status",
+  "historical-preview",
+  "historical-summary",
+  "historical-integrity",
+  "historical-backtest-btn",
+  "historical-backtest",
+  "historical-stats-file",
+  "historical-stats-preview-btn",
+  "historical-stats-confirm-btn",
+  "historical-stats-preview",
+  "stat-markets-form",
+  "stat-markets-settlement",
+  "stat-markets-home",
+  "stat-markets-away",
+  "stat-markets-league",
+  "stat-markets-reference",
+  "stat-markets-status",
+  "stat-markets-tabs",
+  "stat-markets-results"
+];
+
+test("la interfaz incluye vista previa, confirmación, cancelación e integridad", () => {
+  for (const id of REQUIRED_IDS) {
+    assert.match(html, new RegExp(`id="${id}"`), `falta el elemento ${id}`);
+  }
+});
+
+test("la PWA carga el motor de importación, el almacén y los mercados", () => {
+  assert.match(bootstrap, /specifier:\s*"\.\/manual-import\.js"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/dataset-store\.js"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/market-catalog\.js"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/family-validation\.js"/);
+  assert.match(bootstrap, /AXIOM_IMPORT: \{/);
+  assert.match(bootstrap, /AXIOM_VALIDATION: \{/);
+  assert.match(bootstrap, /AXIOM_MARKETS: \{/);
+});
+
+test("app.js conecta la evaluación por familias y la validación walk-forward", () => {
+  assert.match(app, /evaluateMarkets/);
+  assert.match(app, /validateFamily/);
+  assert.match(app, /buildStatsPreview/);
+  assert.match(app, /applyStatsImport/);
+  assert.match(app, /DATA INSUFICIENTES|DATOS INSUFICIENTES/);
+});
+
+test("app.js usa el motor de importación y el almacén persistente", () => {
+  assert.match(app, /createBrowserDatasetStore/);
+  assert.match(app, /buildImportPreview/);
+  assert.match(app, /applyImport/);
+  assert.match(app, /buildImportManifests/);
+  assert.match(app, /runWalkForwardBacktest/);
+  assert.match(app, /historical-csv-delimiter/);
+});
+
+test("app.js delega el dataset histórico en el almacén y no usa la clave antigua", () => {
+  assert.doesNotMatch(app, /HISTORICAL_KEY/);
+  assert.doesNotMatch(app, /axiom-football-historical-dataset-v1/);
+  assert.doesNotMatch(app, /localStorage\.(get|set|remove)Item\(HISTORICAL/);
+});
+
+test("el motor de importación no hace llamadas de red", () => {
+  assert.doesNotMatch(manualImport, /\bfetch\s*\(/);
+  assert.doesNotMatch(manualImport, /XMLHttpRequest/);
+  assert.doesNotMatch(manualImport, /api-sports\.io/);
+});
+
+test("el service worker cachea los módulos nuevos y sube la versión", () => {
+  const cacheVersion = Number(/axiom-football-shell-v(\d+)/.exec(sw)?.[1] || 0);
+  assert.ok(cacheVersion >= 13, `la caché debe ir por delante de v13, es v${cacheVersion}`);
+  for (const file of [
+    "./engine/manual-import.js",
+    "./engine/dataset-store.js",
+    "./engine/ingestion-manifest.js",
+    "./engine/backtest.js",
+    "./engine/model-validation.js",
+    "./engine/match-stats-schema.js",
+    "./engine/market-models.js",
+    "./engine/market-catalog.js",
+    "./engine/family-validation.js"
+  ]) {
+    assert.ok(sw.includes(file), `el service worker no cachea ${file}`);
+  }
+});
+
+test("los estilos cubren la vista previa, la tabla de rechazos y los mercados", () => {
+  assert.match(css, /\.historical-preview/);
+  assert.match(css, /\.historical-table/);
+  assert.match(css, /\.historical-metrics/);
+  assert.match(css, /\.market-tabs/);
+  assert.match(css, /\.market-table/);
+  assert.match(css, /\.confidence-badge/);
+});
+
+test("el motor de mercados no hace llamadas de red", () => {
+  const catalog = readFileSync("engine/market-catalog.js", "utf8");
+  const models = readFileSync("engine/market-models.js", "utf8");
+  const validation = readFileSync("engine/family-validation.js", "utf8");
+  for (const source of [catalog, models, validation]) {
+    assert.doesNotMatch(source, /\bfetch\s*\(/);
+    assert.doesNotMatch(source, /api-sports\.io/);
+  }
+});
+
+test("el panel declara la devolución y el perfil de tarjetas", () => {
+  assert.match(html, /value="RED_DOUBLE"/);
+  assert.match(html, /value="YELLOW_ONLY"/);
+  assert.match(app, /function marketEv\(probability, odds, push = 0\)/);
+  assert.match(app, /devolución/);
+  assert.match(app, /no es una recomendación/);
+  assert.match(app, /cardSettlement: settlement/);
+});
+
+test("las reglas de aprobación usan las fórmulas con devolución", () => {
+  assert.match(html, /<code>\(1 − P_devolución\) \/ P_ganar<\/code>/);
+  assert.match(html, /<code>\(1\.05 − P_devolución\) \/ P_ganar<\/code>/);
+  assert.doesNotMatch(html, /1\.05 × \(1 − P_devolución\)/, "la cuota mínima debe ser el EV despejado, no un factor sobre la cuota justa");
+  assert.match(html, /Cuota mínima para EV ≥ \+5 % \(informativa\)/);
+  assert.match(html, /La cuota mínima no es un filtro aparte/);
+  assert.match(html, /<code>\(P_ganar × cuota\) − \(1 − P_devolución\)<\/code>/);
+  assert.doesNotMatch(html, /<code>1 \/ P<\/code>/, "no debe quedar la cuota justa antigua");
+  assert.doesNotMatch(html, /<code>\(P × cuota\) − 1<\/code>/, "no debe quedar el EV antiguo");
+  assert.match(html, /La devolución no se publica como selección/);
+});
+
+test("la interfaz no reimplementa la fórmula del valor esperado", () => {
+  assert.match(bootstrap, /specifier:\s*"\.\/market-models\.js"/);
+  assert.match(bootstrap, /AXIOM_MARKETS:[\s\S]*?expectedValue:\s*models\.expectedValue[\s\S]*?fairOdds:\s*models\.fairOdds/);
+  assert.match(app, /engine\.expectedValue\(probability, odds, push\)/);
+  assert.doesNotMatch(app, /probability \* odds - 1/);
+});
+
+test("la liquidación de tarjetas explica la segunda amarilla", () => {
+  assert.match(html, /Segunda amarilla y liquidación/);
+  assert.match(html, /cuenta 2 con «Amarilla 1 · roja 1», 3 con «Amarilla 1 · roja 2» y 1 con «Solo amarillas»/);
+  assert.match(html, /Si tu casa liquida distinto/);
+});
+
+test("el informe de partido usa el motor existente y se declara no validado", () => {
+  assert.match(html, /id="match-report-form"/);
+  assert.match(html, /id="match-report-output"/);
+  assert.match(html, /id="report-teams"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/match-report\.js"/);
+  assert.match(bootstrap, /AXIOM_REPORT:[\s\S]*?buildMatchReport:\s*report\.buildMatchReport[\s\S]*?MODEL_STATUS:\s*report\.MODEL_STATUS/);
+  assert.match(app, /reportApi\.buildMatchReport\(\{/);
+  assert.match(app, /Modelo <b>NO VALIDADO<\/b>/);
+  assert.doesNotMatch(app, /probabilidad garantizada|beneficio garantizado/i);
+});
+
+test("el service worker sirve también el módulo de informes", () => {
+  assert.match(sw, /"\.\/engine\/match-report\.js"/);
+});
+
+test("el motor de informes delega la evaluación en el catálogo de mercados", () => {
+  assert.match(matchReport, /import \{[^}]*evaluateMarkets[^}]*\} from "\.\/market-catalog\.js"/);
+  assert.match(matchReport, /evaluateMarkets\(\{/);
+  assert.doesNotMatch(matchReport, /Math\.exp\(|poisson|dixon/i, "el informe no debe reimplementar modelos");
+  assert.match(matchReport, /time < referenceMs/, "la frontera temporal debe ser estricta");
+  assert.doesNotMatch(matchReport, /time <= referenceMs/, "un partido en la referencia no es histórico");
+  assert.match(matchReport, /mixedPolicy/, "el informe debe poder bloquear conjuntos mixtos");
+});
+
+test("el informe ofrece copia con trazabilidad y el shell precarga el exportador", () => {
+  assert.match(app, /data-report-action="copy"/, "el botón de copiar debe existir en el informe");
+  assert.match(app, /AXIOM_REPORT_EXPORT/);
+  assert.match(app, /reportToMarkdown\(lastMatchReport\.report/);
+  assert.match(app, /navigator\.clipboard\.writeText/);
+  assert.match(app, /axiom-informe-\$\{day\}\.md/, "si no hay portapapeles debe descargar el informe");
+  assert.match(sw, /report-export\.js/, "el service worker debe precargar el exportador");
+  assert.match(bootstrap, /reportToMarkdown:\s*exportReport\.reportToMarkdown/, "el arranque debe exponer el exportador");
+});
+
+test("la interfaz, el Markdown y el Historial comparten la etiqueta de alcance", () => {
+  assert.match(bootstrap, /specifier:\s*"\.\/report-export\.js"/);
+  assert.match(bootstrap, /AXIOM_REPORT_EXPORT:[\s\S]*?reportScopeLabel:\s*exportReport\.reportScopeLabel[\s\S]*?reportToMarkdown:\s*exportReport\.reportToMarkdown/);
+  assert.match(app, /exportApi\.reportScopeLabel\(report, \{ leagueLabel: leagueName \}\)/);
+  assert.match(app, /competition: lastMatchReport\.competition/, "el registro guarda la misma etiqueta");
+  assert.doesNotMatch(app, /"Todas las competiciones";/, "la interfaz no puede inventar el alcance");
+  assert.match(html, /id="report-season"/, "el formulario declara la temporada");
+  assert.match(app, /season: \$\("#report-season"\)\?\.value \|\| null/);
+});
+
+test("el informe se puede guardar y aparece en el Historial", () => {
+  assert.match(app, /data-report-action="save"/);
+  assert.match(html, /id="report-log-list"/);
+  assert.match(html, /id="h-reports"/);
+  assert.match(bootstrap, /AXIOM_REPORT_LOG:[\s\S]*?appendSnapshot:\s*log\.appendSnapshot[\s\S]*?snapshotFromReport:\s*log\.snapshotFromReport/);
+  assert.match(app, /axiom-football-report-log-v1/);
+  assert.match(app, /function saveMatchReport\(/);
+  assert.match(app, /function renderReportLog\(/);
+  assert.match(app, /data-report-log-delete/);
+});
+
+test("el service worker precarga el registro de informes", () => {
+  assert.match(sw, /\.\/engine\/report-log\.js/);
+  // La versión debe subir cuando cambia el shell; si no, una PWA instalada
+  // sigue sirviendo el HTML y el CSS antiguos (visto con el selector de temporada).
+  const version = sw.match(/const CACHE = "axiom-football-shell-v(\d+)"/);
+  assert.ok(version, "el service worker declara una versión de caché numérica");
+  assert.ok(Number(version[1]) >= 21, `caché del shell al día (actual v${version[1]})`);
+});
+
+test("«Analizar partido» ejecuta el mismo motor que el formulario", () => {
+  assert.match(app, /data-analyze-id="\$\{esc\(f\.id\)\}"[^>]*>Analizar partido</, "la tarjeta publica el botón");
+  assert.match(app, /\[data-analyze-id\]/, "hay un listener de clic para el botón");
+  assert.match(app, /if \(fixture\) analyzeFixture\(fixture\);/, "el clic llama al análisis compartido");
+  assert.match(app, /function analyzeFixture\(fixture\)/, "existe el punto de entrada del botón");
+  assert.match(app, /const report = generateMatchReport\(\);/, "el botón usa el generador del formulario");
+  assert.doesNotMatch(app, /renderSelectedMatchAnalysis/, "no queda un segundo motor paralelo");
+  assert.doesNotMatch(app, /analytics\.analyzeMatch\(\{\s*fixtureId/, "el botón no analiza por su cuenta");
+  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);\s*generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
+});
+
+test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
+  assert.match(app, /matchReport = null;\s*renderMatchReport\(null\);/, "no se reutiliza el informe anterior");
+  assert.match(app, /lastMatchReport = null;/, "un informe limpiado no se puede guardar por error");
+  assert.match(app, /reportRequestProblems\(\{/, "se validan los datos antes de calcular");
+  assert.match(app, /summarizeReportProblems\(problems\)/, "se muestra qué falta, campo por campo");
+  assert.match(bootstrap, /AXIOM_REPORT_REQUEST:[\s\S]*?kickoffPartsInZone:\s*request\.kickoffPartsInZone[\s\S]*?summarizeReportProblems:\s*request\.summarizeReportProblems/);
+  assert.match(sw, /\.\/engine\/report-request\.js/, "el módulo nuevo entra en el shell precargado");
+});
+
+test("sin calendario conectado el botón sigue disponible con datos locales", () => {
+  assert.match(app, /function localFixtures\(\)/, "existe la fuente local de partidos");
+  assert.match(app, /localFixtureCandidates\(readHistoricalDataset\(\)\)/, "sale de los históricos importados");
+  assert.match(app, /renderFixtureCards\(container, local, \{/, "se pintan tarjetas analizables sin Worker");
+  assert.match(app, /No es el calendario oficial/, "la interfaz no hace pasar un histórico por calendario");
+  assert.match(app, /renderFixturesList\(allFixtures\);/, "las tarjetas se refrescan al importar históricos");
+  assert.match(app, /renderFixturesList\(allFixtures\);\s*return;/, "un calendario con error no deja la lista estática");
+  assert.match(app, /fixture\.origin === "LOCAL"/, "las tarjetas locales se marcan como históricas");
+  assert.match(css, /\.fixtures-local-banner/, "el aviso tiene estilo propio");
+});
+
+test("un partido ya jugado no reutiliza su propia fecha como kickoff", () => {
+  assert.match(app, /const isFuture = Number\.isFinite\(fixtureMs\) && fixtureMs > Date\.now\(\);/, "se distingue futuro de histórico");
+  assert.match(app, /isFuture \? fixture\.date : new Date\(\)\.toISOString\(\)/, "un histórico usa la fecha de hoy");
+  assert.match(app, /if \(isFuture\) setValue\("#report-time", parts\.time\);/, "un histórico no cambia la hora elegida");
+  assert.match(app, /no el del partido antiguo/, "la interfaz lo explica al usuario");
+});
+
+test("la caché en memoria se sincroniza tras importar, borrar y enriquecer", () => {
+  const source = readFileSync("app.js", "utf8");
+
+  // Sin esta sincronización el informe, el panel de calidad y las tarjetas de
+  // Partidos seguían leyendo el dataset anterior hasta recargar la página.
+  const afterReplaceAll = /await datasetStore\.replaceAll\(merged\.records\);\s*(?:\/\/[^\n]*\n\s*)*historicalCache = merged\.records;/;
+  const afterClear = /await datasetStore\.clear\(\);\s*historicalCache = \[\];/;
+  const afterStats = /await datasetStore\.replaceAll\(updated\);\s*historicalCache = updated;/;
+
+  assert.match(source, afterReplaceAll, "la importación debe refrescar la caché en memoria");
+  assert.match(source, afterClear, "borrar históricos debe vaciar también la caché");
+  assert.match(source, afterStats, "enriquecer estadísticas debe refrescar la caché");
+});

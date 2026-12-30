@@ -1,4 +1,4 @@
-const CACHE = "axiom-football-shell-v10";
+const CACHE = "axiom-football-shell-v28";
 const CORE = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const CORE = [
   "./config.js",
   "./app.js",
   "./pwa-analytics.js",
+  "./engine/bootstrap.js",
   "./engine/match-analysis.js",
   "./engine/manual-model.js",
   "./engine/dashboard-metrics.js",
@@ -14,13 +15,32 @@ const CORE = [
   "./engine/metrics.js",
   "./engine/historical-store.js",
   "./engine/historical-ingestion.js",
+  "./engine/budget-ledger.js",
   "./engine/validate-historical-data.js",
+  "./engine/manual-import.js",
+  "./engine/match-stats-schema.js",
+  "./engine/market-models.js",
+  "./engine/market-catalog.js",
+  "./engine/match-report.js",
+  "./engine/report-export.js",
+  "./engine/report-request.js",
+  "./engine/report-log.js",
+  "./engine/time-zone.js",
+  "./engine/family-validation.js",
+  "./engine/dataset-store.js",
+  "./engine/ingestion-manifest.js",
+  "./engine/backtest.js",
+  "./engine/model-validation.js",
   "./engine/dixon-coles.js",
   "./engine/form-model.js",
   "./engine/value-engine.js",
   "./manifest.webmanifest",
-  "./assets/logo.svg",
   "./assets/icon.svg",
+  "./assets/icon-180.png",
+  "./assets/favicon.ico",
+  "./assets/icon-192.png",
+  "./assets/icon-512.png",
+  "./assets/logo.svg",
   "./assets/ball-mark.svg"
 ];
 
@@ -28,7 +48,10 @@ const NETWORK_FIRST_EXT = /\.(?:html|js|css|webmanifest)$/i;
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(CORE)));
+  // addAll aborta la instalación entera si un solo recurso falla o se repite.
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => Promise.allSettled(CORE.map((entry) => cache.add(entry))))
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -49,7 +72,14 @@ async function networkFirst(request) {
     return response;
   } catch {
     const cached = await cache.match(request);
-    return cached || cache.match("./index.html");
+    if (cached) return cached;
+    // Solo una navegación puede caer al shell: devolver HTML como JS o CSS
+    // convierte un fallo de red en un error de sintaxis del motor.
+    if (request.mode === "navigate") {
+      const shell = await cache.match("./index.html");
+      if (shell) return shell;
+    }
+    return Response.error();
   }
 }
 

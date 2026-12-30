@@ -6,7 +6,7 @@ import { evaluateModelValidationStatus } from "../engine/model-validation.js";
 import { buildLeagueDataset } from "./helpers/dataset.js";
 
 test("el backtest walk-forward evalúa solo partidos con muestra previa suficiente", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const result = runWalkForwardBacktest(records);
 
   assert.equal(result.dataBreakdown.real, 120);
@@ -20,7 +20,7 @@ test("el backtest walk-forward evalúa solo partidos con muestra previa suficien
 });
 
 test("las métricas del backtest son finitas y están en rango", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const result = runWalkForwardBacktest(records);
   const metrics = result.dixonColes;
 
@@ -32,7 +32,7 @@ test("las métricas del backtest son finitas y están en rango", () => {
 });
 
 test("añadir partidos posteriores no altera las predicciones anteriores", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const prefix = records.slice(0, 60);
 
   const withPrefix = runWalkForwardBacktest(prefix);
@@ -44,14 +44,14 @@ test("añadir partidos posteriores no altera las predicciones anteriores", () =>
 });
 
 test("el análisis de sensibilidad devuelve una fila por combinación", () => {
-  const { records } = buildLeagueDataset({ rounds: 12 });
+  const { records } = buildLeagueDataset({ rounds: 12, dataSource: "REAL" });
   const rows = runSensitivityAnalysis(records);
   assert.equal(rows.length, 12);
   assert.ok(rows.every((row) => Number.isFinite(row.brier1X2)));
 });
 
 test("el modelo no se declara validado sin datos reales suficientes", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const backtest = runWalkForwardBacktest(records);
   const status = evaluateModelValidationStatus({
     dataOrigin: "REAL",
@@ -82,7 +82,7 @@ test("datos sintéticos nunca validan el modelo", () => {
 });
 
 test("el backtest reporta RPS, ECE y comparación con referencias", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const result = runWalkForwardBacktest(records);
 
   assert.ok(Number.isFinite(result.dixonColes.rps1X2));
@@ -106,7 +106,7 @@ test("el backtest reporta RPS, ECE y comparación con referencias", () => {
 });
 
 test("los cortes temporales cubren todas las predicciones evaluadas", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const result = runWalkForwardBacktest(records);
 
   assert.ok(result.folds.length > 0 && result.folds.length <= 4);
@@ -144,7 +144,7 @@ test("la auditoría temporal detecta desorden, duplicados y choques de calendari
 });
 
 test("el dataset de prueba no presenta fugas temporales", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const result = runWalkForwardBacktest(records);
   assert.equal(result.leakage.ok, true);
   assert.equal(result.leakage.records, records.length);

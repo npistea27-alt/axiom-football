@@ -54,7 +54,8 @@ export function normalizeHistoricalRecord(record) {
     source,
     dataSource: source,
     ingestionTimestamp,
-    fetchedAt: ingestionTimestamp
+    fetchedAt: ingestionTimestamp,
+    provenance: record.provenance ?? null
   };
 }
 
@@ -151,7 +152,7 @@ export function queryTeamMatches(
     const isAway = String(rec.awayTeamId) === targetTeam;
     if (!isHome && !isAway) continue;
 
-    filtered.push({
+    const entry = {
       matchId: rec.matchId,
       leagueId: rec.leagueId,
       season: rec.season,
@@ -161,7 +162,9 @@ export function queryTeamMatches(
       goalsFor: isHome ? rec.homeGoals : rec.awayGoals,
       goalsAgainst: isHome ? rec.awayGoals : rec.homeGoals,
       source: rec.source
-    });
+    };
+    if (rec.provenance) entry.provenance = rec.provenance;
+    filtered.push(entry);
   }
 
   // Orden más reciente primero (coherente con form-model y dixon-coles)

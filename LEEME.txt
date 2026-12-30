@@ -39,6 +39,41 @@ MOTOR AVANZADO (FASE 2)
   API-Football y liquidacion de pronosticos (ROI y calibracion) disponibles
   como modulos del motor.
 
+INGESTA VERIFICABLE (FASE 3, ETAPAS E1-E3)
+- Controles de integridad: temporada, fecha, equipos, marcador, duplicados y
+  procedencia. Las sondas A-D de la auditoria quedan cubiertas por pruebas.
+- Manifiestos con checksum SHA-256 y verificacion de manipulacion.
+- Checkpoints persistentes (memoria, IndexedDB y archivos) y ledger diario de
+  solicitudes. La ingesta se reanuda sin repetir paginas.
+- CLI: node scripts/ingest-season.mjs --league 39 --season 2024 --dry-run
+  (sin red y sin clave). El modo real exige API_FOOTBALL_KEY y autorizacion.
+- Consumo de API durante E1-E3: cero solicitudes.
+
+IMPORTACIÓN MANUAL DE HISTÓRICOS
+- Formatos: exportación de API-Football (response), registros canónicos AXIOM
+  ([] o { records: [] }) y CSV con cabeceras configurables (coma, punto y coma,
+  tabulador o barra vertical).
+- La importación se previsualiza antes de guardar: aceptados, rechazados,
+  duplicados, actualizaciones, ligas y temporadas, checksum y bloqueos.
+- Se puede cancelar sin tocar el almacén. Reimportar el mismo archivo no cambia
+  nada (idempotente por fixtureId).
+- Los datos se guardan en IndexedDB (o localStorage como respaldo) y nunca en
+  Git ni en un servidor.
+- La procedencia queda como declarada por el usuario, no verificada. El modelo
+  sigue NO VALIDADO.
+- Guía completa: docs/importacion-historica.md
+
+MERCADOS ESTADÍSTICOS POR FAMILIA
+- Resultado y goles, corners, tarjetas, tiros/estadísticas y jugadores se
+  evalúan con datos y modelos independientes.
+- Corners, tarjetas, tiros y faltas usan binomial negativa o Poisson según la
+  dispersión observada; nunca se derivan de los goles.
+- Cada mercado muestra probabilidad, cuota justa, cuota del usuario, valor
+  esperado, muestra, cobertura, confianza y estado de validación.
+- Sin datos suficientes se muestra "Datos insuficientes".
+- Las mitades solo aparecen si el archivo trae el dato por mitad.
+- Guía: docs/mercados-estadisticos.md
+
 PRUEBAS AUTOMÁTICAS
 - Requiere Node.js 20 o superior; no instala dependencias externas.
 - npm test         ejecuta la suite (motor, métricas, proxy y contratos de UI).

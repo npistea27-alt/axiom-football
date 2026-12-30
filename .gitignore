@@ -1,0 +1,7 @@
+# Datos de ingesta: siempre fuera del repositorio.
+data/
+axiom-data/
+*.checkpoint.json
+
+# Sistema
+.DS_Store

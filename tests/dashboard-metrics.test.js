@@ -22,36 +22,37 @@ test("sin histórico local no hay partidos analizables", () => {
 });
 
 test("cuenta un partido cuando ambos equipos superan la muestra mínima", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const summary = summarizeDashboardMetrics([fixture()], { dataset: records, minSample: DEFAULT_MIN_SAMPLE });
   assert.equal(summary.analyzable, 1);
 });
 
 test("la muestra mínima se respeta exactamente", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records, referenceDate } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   // 4 equipos, 6 partidos por jornada: cada equipo acumula 60 partidos.
-  assert.equal(countAnalyzableFixtures([fixture()], { dataset: records, minSample: 60 }), 1);
-  assert.equal(countAnalyzableFixtures([fixture()], { dataset: records, minSample: 61 }), 0);
+  const afterSeason = fixture({ date: referenceDate });
+  assert.equal(countAnalyzableFixtures([afterSeason], { dataset: records, minSample: 60 }), 1);
+  assert.equal(countAnalyzableFixtures([afterSeason], { dataset: records, minSample: 61 }), 0);
 });
 
 test("solo usa partidos anteriores a la fecha del fixture", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const beforeAnyMatch = fixture({ date: "2024-05-31T00:00:00.000Z" });
-  const afterFourRounds = fixture({ date: "2024-06-05T00:00:00.000Z" });
+  const afterFourRounds = fixture({ date: "2024-06-13T00:00:00.000Z" });
 
   assert.equal(countAnalyzableFixtures([beforeAnyMatch], { dataset: records, minSample: 8 }), 0);
   assert.equal(countAnalyzableFixtures([afterFourRounds], { dataset: records, minSample: 8 }), 1);
 });
 
 test("una liga distinta o inválida no produce analizables", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   assert.equal(countAnalyzableFixtures([fixture({ leagueId: 140 })], { dataset: records }), 0);
   assert.equal(countAnalyzableFixtures([fixture({ leagueId: null })], { dataset: records }), 0);
   assert.equal(countAnalyzableFixtures([fixture({ leagueId: "39" })], { dataset: records }), 1);
 });
 
 test("los fixtures incompletos se ignoran en el conteo", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const fixtures = [null, {}, { home: { id: 1 } }, { away: { id: 2 } }];
   assert.equal(countAnalyzableFixtures(fixtures, { dataset: records }), 0);
   assert.equal(summarizeDashboardMetrics(fixtures, { dataset: records }).analyzable, 0);
@@ -65,7 +66,7 @@ test("revisión T−30 cuenta NS, TBD y estados ausentes", () => {
 });
 
 test("nunca se declaran apuestas aprobadas", () => {
-  const { records } = buildLeagueDataset({ rounds: 20 });
+  const { records } = buildLeagueDataset({ rounds: 20, dataSource: "REAL" });
   const summary = summarizeDashboardMetrics([fixture()], { dataset: records });
   assert.equal(summary.approved, 0);
 });

@@ -56,8 +56,13 @@ function showView(name, { historyMode = "push" } = {}) {
   $$(".nav-item").forEach((b) => {
     const active = b.dataset.view === name;
     b.classList.toggle("active", active);
-    if (active) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
+    if (active) {
+      b.setAttribute("aria-current", "page");
+      // En móvil la barra inferior se desplaza: la pestaña activa debe quedar a la vista.
+      b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else {
+      b.removeAttribute("aria-current");
+    }
   });
   const pageTitle = titles[name] || "AXIOM FOOTBALL";
   $("#page-title").textContent = pageTitle;
@@ -93,6 +98,7 @@ $("#date-label").textContent = new Intl.DateTimeFormat("es-CO", {
 }).format(new Date()).toUpperCase() + " · COLOMBIA";
 
 const KEY = "axiom-football-user-records-v1";
+const REPORT_LOG_KEY = "axiom-football-report-log-v1";
 
 function makeRecordId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -262,6 +268,88 @@ function renderHistory() {
   const a = readBets();
   $("#h-count").textContent = a.length;
   $("#h-confirmed").textContent = a.filter((x) => x.status === "confirmada").length;
+  renderReportLog();
+}
+
+function readReportLog() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REPORT_LOG_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeReportLog(list) {
+  try {
+    localStorage.setItem(REPORT_LOG_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    setMatchReportStatus("No se pudo guardar el informe en este navegador.", "warning");
+    return false;
+  }
+}
+
+function saveMatchReport() {
+  const logApi = window.AXIOM_REPORT_LOG;
+  if (!lastMatchReport || !logApi?.snapshotFromReport) {
+    setMatchReportStatus("Genera un informe antes de guardarlo.", "warning");
+    return;
+  }
+  const snapshot = logApi.snapshotFromReport(lastMatchReport.report, {
+    competition: lastMatchReport.competition
+  });
+  const next = logApi.appendSnapshot(readReportLog(), snapshot);
+  if (!writeReportLog(next)) return;
+  renderReportLog();
+  setMatchReportStatus(
+    `Informe guardado con ${snapshot.markets.length} mercados publicados y su procedencia.`,
+    "ok"
+  );
+}
+
+function deleteReportSnapshot(id) {
+  const next = readReportLog().filter((entry) => entry?.id !== id);
+  if (writeReportLog(next)) {
+    renderReportLog();
+    renderSavedSnapshot(null);
+  }
+}
+
+function renderReportLog() {
+  const list = readReportLog();
+  const summary = window.AXIOM_REPORT_LOG?.summarizeSnapshots?.(list) ?? { total: list.length, families: [] };
+  const count = $("#h-reports");
+  if (count) count.textContent = summary.total;
+  const tag = $("#h-reports-tag");
+  if (tag) {
+    tag.textContent = summary.total ? `${summary.total} · ${summary.families.length} familias` : "SIN INFORMES";
+    tag.className = summary.total ? "tag neutral" : "tag neutral";
+  }
+  const container = $("#report-log-list");
+  if (!container) return;
+  if (list.length === 0) {
+    container.innerHTML = '<p class="subtle tiny">Aún no has guardado informes. Genera uno en Partidos y pulsa «Guardar informe».</p>';
+    return;
+  }
+  container.innerHTML = list
+    .map((entry) => {
+      const checksum = entry.manifest?.checksum ? entry.manifest.checksum.slice(0, 16) : "sin manifiesto";
+      const kickoff = entry.kickoff ? String(entry.kickoff).replace("T", " ").slice(0, 16) : "—";
+      const families = [...new Set((entry.markets ?? []).map((market) => market.familyId))].join(" · ") || "sin mercados";
+      return `<article class="record">
+        <div>
+          <b>${esc(entry.teams?.home?.name ?? "—")} vs ${esc(entry.teams?.away?.name ?? "—")}</b>
+          <small>${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(kickoff)} · ${entry.markets?.length ?? 0} mercados · ${esc(families)}</small>
+          <small>${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)} · guardado ${esc(String(entry.savedAt).slice(0, 16).replace("T", " "))}</small>
+        </div>
+        <div class="record-actions">
+          <button type="button" data-report-log-view="${esc(entry.id)}" aria-label="Ver informe guardado">Ver</button>
+          <button type="button" data-report-log-delete="${esc(entry.id)}" aria-label="Quitar informe">Quitar</button>
+        </div>
+      </article>`;
+    })
+    .join("");
 }
 
 function setConnectionPill(text, tone = "") {
@@ -369,33 +457,70 @@ function renderRadar(fixtures, meta) {
   }).join("");
 }
 
-function renderFixturesList(fixtures) {
+function renderFixturesList(fixtures, { query = "", selectedComp = "" } = {}) {
   const container = $("#fixtures-list");
   if (!container) return;
 
-  if (!API_BASE) {
+  if (fixtures.length) {
+    renderFixtureCards(container, fixtures);
+    return;
+  }
+
+  // Sin calendario (no configurado, con error o vacío) el botón «Analizar
+  // partido» sigue disponible con los partidos reales ya importados.
+  const localAll = localFixtures();
+  const local = localAll.filter((fixture) => fixtureMatchesFilters(fixture, query, selectedComp));
+  if (local.length) {
+    renderFixtureCards(container, local, {
+      heading: API_BASE ? "Calendario sin datos: analiza desde tus históricos" : "Sin calendario conectado: analiza desde tus históricos",
+      note: "Cada tarjeta es el partido real más reciente de cada liga y temporada importada. No es el calendario oficial: al pulsar «Analizar partido» se abre el informe con esos equipos y el kickoff que elijas."
+    });
+    return;
+  }
+
+  // Hay partidos locales, pero el filtro los descarta.
+  if (localAll.length) {
     container.className = "empty-state large";
-    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>Ninguno de los ${localAll.length} partido${localAll.length === 1 ? "" : "s"} de tus históricos coincide con la búsqueda o la competición elegida.</p><button class="secondary-btn" type="button" data-clear-fixture-filters>Limpiar filtros</button>`;
+    container.querySelector("[data-clear-fixture-filters]")?.addEventListener("click", () => {
+      if ($("#fixture-search")) $("#fixture-search").value = "";
+      if ($("#competition-filter")) $("#competition-filter").value = "";
+      filterFixtures();
+    });
+    return;
+  }
+
+  // Solo hay registros de prueba: se explica en vez de dejar la lista vacía.
+  const dataset = readHistoricalDataset();
+  if (dataset.length > 0) {
+    container.className = "empty-state large";
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Históricos de prueba: no sirven para el informe</h3><p>Hay ${dataset.length} partido${dataset.length === 1 ? "" : "s"} guardado${dataset.length === 1 ? "" : "s"}, pero ${dataset.length === 1 ? "está marcado" : "están marcados"} como datos de prueba (sintéticos). El informe solo se calcula con históricos reales: importa un archivo de API-Football y vuelve a intentarlo.</p>`;
+    return;
+  }
+
+  container.className = "empty-state large";
+  if (!API_BASE) {
+    container.innerHTML = `<div class="empty-icon">◷</div><h3>Esperando conexión al Worker</h3><p>Configura <code>apiBaseUrl</code> en <code>config.js</code> con la URL de tu Cloudflare Worker para cargar los partidos verificados de las próximas 24 horas en horario de Colombia. También puedes importar históricos en Historial y analizar desde ahí.</p><button class="secondary-btn" type="button" data-go-inline="sistema">Ver estado de conexión</button>`;
     const btn = container.querySelector("[data-go-inline]");
     if (btn) btn.addEventListener("click", () => showView("sistema"));
     return;
   }
+  container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada. Importa históricos en Historial para analizar un partido con datos locales.</p>`;
+}
 
-  if (!fixtures.length) {
-    container.className = "empty-state large";
-    container.innerHTML = `<div class="empty-icon">◷</div><h3>Sin partidos para este filtro</h3><p>No hay encuentros en las próximas 24 horas que coincidan con tu búsqueda o competición seleccionada.</p>`;
-    return;
-  }
-
+function renderFixtureCards(container, fixtures, { heading = "", note = "" } = {}) {
   const groups = new Map();
   fixtures.forEach((f) => {
-    const league = f.league || "Otra competición";
+    const league = f.league || (f.leagueId != null ? leagueName(f.leagueId) : "Otra competición");
     if (!groups.has(league)) groups.set(league, []);
     groups.get(league).push(f);
   });
 
+  const banner = heading
+    ? `<div class="fixtures-local-banner"><b>${esc(heading)}</b><p class="subtle tiny">${esc(note)}</p></div>`
+    : "";
   container.className = "fixtures-groups";
-  container.innerHTML = [...groups.entries()].map(([league, items]) => `
+  container.innerHTML = banner + [...groups.entries()].map(([league, items]) => `
     <div class="fixture-group">
       <div class="fixture-group-head"><h4>${esc(league)}</h4><span class="tag neutral">${items.length}</span></div>
       <div class="fixtures-grid">
@@ -410,8 +535,8 @@ function renderFixturesList(fixtures) {
           return `
             <article class="fixture-card">
               <div class="fixture-meta">
-                <span>${esc(formatBogotaKickoff(f.date))}</span>
-                <span class="tag ${statusBadgeClass(code)}">${esc(statusLabel)}${f.elapsed ? ` ${esc(f.elapsed)}'` : ""}</span>
+                <span>${esc(f.origin === "LOCAL" ? `Histórico · ${formatBogotaKickoff(f.historyDate || f.date)}` : formatBogotaKickoff(f.date))}</span>
+                <span class="tag ${f.origin === "LOCAL" ? "neutral" : statusBadgeClass(code)}">${esc(f.origin === "LOCAL" ? "HISTÓRICO" : statusLabel)}${f.elapsed ? ` ${esc(f.elapsed)}'` : ""}</span>
               </div>
               <div class="fixture-teams">
                 <div class="fixture-team">
@@ -445,20 +570,25 @@ function renderFixturesList(fixtures) {
   });
 }
 
+function fixtureLeagueLabel(fixture) {
+  return fixture.league || (fixture.leagueId != null ? leagueName(fixture.leagueId) : "");
+}
+
+function fixtureMatchesFilters(fixture, query, selectedComp) {
+  const league = fixtureLeagueLabel(fixture);
+  const matchesComp = !selectedComp || normalizeText(league) === selectedComp;
+  if (!matchesComp) return false;
+  if (!query) return true;
+  const haystack = normalizeText(`${fixture.home?.name || ""} ${fixture.away?.name || ""} ${league} ${fixture.country || ""}`);
+  return haystack.includes(query);
+}
+
 function filterFixtures() {
-  if (!API_BASE) return;
   const query = normalizeText($("#fixture-search")?.value || "");
   const selectedComp = normalizeText($("#competition-filter")?.value || "");
 
-  const filtered = allFixtures.filter((f) => {
-    const matchesComp = !selectedComp || normalizeText(f.league) === selectedComp;
-    if (!matchesComp) return false;
-    if (!query) return true;
-    const haystack = normalizeText(`${f.home?.name || ""} ${f.away?.name || ""} ${f.league || ""} ${f.country || ""}`);
-    return haystack.includes(query);
-  });
-
-  renderFixturesList(filtered);
+  const filtered = allFixtures.filter((f) => fixtureMatchesFilters(f, query, selectedComp));
+  renderFixturesList(filtered, { query, selectedComp });
 }
 
 function updateSystemCard(health, fixturesMeta, errMessage) {
@@ -539,6 +669,7 @@ async function loadData(isManual = false) {
       setConnectionPill(fRes.status === 429 ? "EN PAUSA (LÍMITE)" : "ERROR CONEXIÓN", "error");
       setInicioNotice("No se pudieron actualizar los partidos", errMsg);
       updateSystemCard(health, body.cache || null, errMsg);
+      renderFixturesList(allFixtures);
       return;
     }
 
@@ -599,9 +730,15 @@ $("#refresh-btn").addEventListener("click", () => {
 
 $("#fixture-search")?.addEventListener("input", filterFixtures);
 $("#competition-filter")?.addEventListener("change", filterFixtures);
+$("#report-competition")?.addEventListener("change", refreshMatchReportOptions);
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((error) => {
+      // Sin aviso, un precache roto parecía "sin service worker" y nadie se enteraba.
+      console.warn("No se pudo registrar el service worker:", error?.message || error);
+    });
+  });
 }
 
 let installPrompt;
@@ -623,13 +760,121 @@ showView(titles[initial] ? initial : "inicio", { historyMode: "replace" });
 renderHistory();
 loadData(false);
 
-const MANUAL_ENGINE_ERROR =
-  "El motor de cálculo aún no está disponible. Recarga la página e inténtalo de nuevo.";
+/* ------------------------------------------------------------------ *
+ * Arranque del motor: aviso, diagnóstico y reintento.
+ * Un módulo que no se descarga deja la app navegable pero sin análisis;
+ * el aviso lo dice sin exponer rutas con parámetros ni credenciales.
+ * ------------------------------------------------------------------ */
+
+function engineState() {
+  return window.AXIOM_ENGINE_STATE ?? { status: "loading", attempts: 1, slow: false, failures: [] };
+}
+
+function engineFailureList(state) {
+  const failures = Array.isArray(state.failures) ? state.failures : [];
+  if (failures.length === 0) return "";
+  const items = failures.slice(0, 3)
+    .map((failure) => `<li><b>${esc(failure.label ?? "módulo")}</b> · <code>${esc(failure.module ?? "")}</code> · ${esc(failure.reason ?? "")}</li>`)
+    .join("");
+  const rest = failures.length > 3 ? `<li>y ${failures.length - 3} módulo${failures.length - 3 === 1 ? "" : "s"} más</li>` : "";
+  return `<ul class="engine-failures">${items}${rest}</ul>`;
+}
+
+function renderEngineNotice(state = engineState()) {
+  const el = $("#engine-notice");
+  if (!el) return;
+  if (state.status === "ready" || (state.status === "loading" && !state.slow)) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+
+  const attempts = Number(state.attempts) || 1;
+  if (state.status === "loading") {
+    el.className = "engine-notice warning";
+    el.innerHTML = `<div class="engine-notice-body"><b>El motor de análisis sigue cargando</b><p>Tarda más de lo normal. La navegación y tus datos siguen disponibles mientras termina.</p></div>`;
+    el.hidden = false;
+    return;
+  }
+
+  const online = typeof navigator === "undefined" || navigator.onLine !== false;
+  el.className = "engine-notice danger";
+  el.innerHTML = `
+    <div class="engine-notice-body">
+      <b>El motor de análisis no está disponible</b>
+      <p>La navegación, el seguimiento de apuestas y los datos ya guardados siguen funcionando. El informe de partido, los mercados, la importación y el panel de calidad necesitan el motor.</p>
+      ${engineFailureList(state)}
+      <details class="engine-diagnostic">
+        <summary>Diagnóstico técnico</summary>
+        <ul>
+          <li>Versión del arranque: ${esc(String(state.version ?? "—"))}</li>
+          <li>Intento: ${attempts}</li>
+          <li>Último fallo: ${esc(String(state.finishedAt ?? "—"))}</li>
+          <li>Conexión: ${online ? "en línea" : "sin conexión"}</li>
+        </ul>
+        <p class="subtle tiny">Solo se muestra el módulo y el motivo. Ninguna credencial ni dirección con parámetros.</p>
+      </details>
+    </div>
+    <div class="engine-actions">
+      <button type="button" class="secondary-btn" data-engine-retry>Reintentar carga</button>
+      ${attempts >= 2 ? '<button type="button" class="secondary-btn" data-engine-reload>Recargar página</button>' : ""}
+    </div>`;
+  el.hidden = false;
+}
+
+/**
+ * Reintento en caliente: vuelve a importar el arranque con un parámetro de
+ * versión para que el navegador no reutilice el módulo fallido. No toca
+ * IndexedDB ni localStorage, así que es seguro repetirlo.
+ */
+async function retryEngineLoad() {
+  const previous = engineState();
+  const attempt = (Number(previous.attempts) || 1) + 1;
+  renderEngineNotice({ ...previous, status: "loading", slow: false, attempts: attempt });
+  try {
+    const module = await import(`./engine/bootstrap.js?retry=${attempt}`);
+    await module.bootEngine({ retry: attempt, attempts: attempt });
+  } catch (error) {
+    const state = {
+      status: "failed",
+      attempts: attempt,
+      slow: false,
+      failures: [{
+        module: "./engine/bootstrap.js",
+        label: "arranque",
+        reason: String(error && error.message ? error.message : error).slice(0, 160)
+      }],
+      version: 0,
+      startedAt: null,
+      finishedAt: new Date().toISOString()
+    };
+    window.AXIOM_ENGINE_STATE = state;
+    renderEngineNotice(state);
+  }
+}
+
+window.AXIOM_ENGINE_RETRY = retryEngineLoad;
+
+$("#engine-notice")?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-engine-retry]")) {
+    retryEngineLoad();
+    return;
+  }
+  if (event.target.closest("[data-engine-reload]")) location.reload();
+});
+
+function engineUnavailableMessage() {
+  const state = engineState();
+  if (state.status === "loading") {
+    return "El motor de análisis se está cargando. Espera unos segundos y vuelve a intentarlo.";
+  }
+  return "El motor de análisis no está disponible. Revisa el aviso superior y pulsa «Reintentar carga».";
+}
 
 function runManualEngine(input) {
   const engine = window.AXIOM_ANALYTICS;
   if (!engine || typeof engine.runManualAnalysis !== "function") {
-    throw new Error(MANUAL_ENGINE_ERROR);
+    throw new Error(engineUnavailableMessage());
   }
   return engine.runManualAnalysis(input);
 }
@@ -792,76 +1037,64 @@ function renderOddsComparison(result, errors) {
   </article>`;
 }
 
-function renderSelectedMatchAnalysis(fixture) {
-  const container = $("#match-analysis-container");
-  if (!container || !fixture) return;
-  const analytics = window.AXIOM_ANALYTICS;
-  if (!analytics || typeof analytics.analyzeMatch !== "function") {
-    container.innerHTML = `<div class="axiom-card axiom-state-loading">Cargando motor de análisis...</div>`;
-    return;
+/**
+ * «Analizar partido» no ejecuta un segundo motor: rellena el formulario y usa
+ * el mismo `buildMatchReport` que el flujo guiado, para que no existan dos
+ * resultados distintos del mismo partido.
+ */
+function applyFixtureToReportForm(fixture) {
+  const request = window.AXIOM_REPORT_REQUEST;
+  const zone = $("#report-zone")?.value || window.AXIOM_TIME?.DEFAULT_TIME_ZONE || "America/Bogota";
+  const setValue = (selector, value) => {
+    const el = $(selector);
+    if (el && value !== null && value !== undefined) el.value = String(value);
+  };
+
+  setValue("#report-home", fixture.home?.name || (fixture.home?.id != null ? `ID ${fixture.home.id}` : ""));
+  setValue("#report-away", fixture.away?.name || (fixture.away?.id != null ? `ID ${fixture.away.id}` : ""));
+
+  const setOption = (selector, value, label) => {
+    const select = $(selector);
+    if (!select || value === null || value === undefined) return;
+    const raw = String(value);
+    if (![...select.options].some((option) => option.value === raw)) {
+      const option = document.createElement("option");
+      option.value = raw;
+      option.textContent = label;
+      select.append(option);
+    }
+    select.value = raw;
+  };
+  setOption("#report-competition", fixture.leagueId, leagueName(fixture.leagueId));
+  setOption("#report-season", fixture.season, String(fixture.season ?? ""));
+
+  // Un partido ya jugado no puede reutilizar su fecha: el motor la trataría
+  // como histórica y el resultado del propio partido entraría en la muestra.
+  const fixtureMs = new Date(fixture.date ?? NaN).getTime();
+  const isFuture = Number.isFinite(fixtureMs) && fixtureMs > Date.now();
+  const parts = request?.kickoffPartsInZone?.(isFuture ? fixture.date : new Date().toISOString(), zone);
+  if (parts) {
+    setValue("#report-date", parts.date);
+    if (isFuture) setValue("#report-time", parts.time);
   }
-  const analysis = analytics.analyzeMatch({
-    fixtureId: fixture.id,
-    leagueId: fixture.leagueId ?? null,
-    league: fixture.league || "",
-    homeTeamId: fixture.home?.id ?? null,
-    awayTeamId: fixture.away?.id ?? null,
-    homeTeam: fixture.home?.name || "Local",
-    awayTeam: fixture.away?.name || "Visitante",
-    ...buildStrengthAwareInputs(fixture),
-    referenceDate: fixture.date || new Date().toISOString(),
-    isModelValidated: false
-  });
-  container.innerHTML = `${analytics.renderMatchAnalysisCard(analysis, "AVAILABLE")}
-    <div class="axiom-analysis-actions" style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-      <button class="secondary-btn" type="button" id="log-analysis-btn">Registrar análisis en seguimiento</button>
-      <span class="axiom-badge axiom-badge-warn">MODELO NO VALIDADO</span>
-    </div>`;
-  const logBtn = $("#log-analysis-btn");
-  if (logBtn) {
-    logBtn.addEventListener("click", () => {
-      const entry = {
-        id: `analysis-${fixture.id}-${Date.now()}`,
-        fixtureId: fixture.id,
-        match: `${fixture.home?.name || "Local"} vs ${fixture.away?.name || "Visitante"}`,
-        competition: fixture.league || "—",
-        market: "Análisis completo (1X2 / O-U / BTTS)",
-        selection: analysis.status === "OK" ? "Con probabilidades" : "SIN APUESTA",
-        odds: null,
-        stake: 0,
-        status: "pending",
-        result: null,
-        analyzedAt: new Date().toISOString(),
-        modelVersion: "axiom-dc-v2",
-        dataOrigin: analysis.prediction?.sampleSize?.home >= 8 && analysis.prediction?.sampleSize?.away >= 8 ? "REAL" : "UNAVAILABLE",
-        validationStatus: "MODELO NO VALIDADO",
-        probabilities: analysis.prediction?.probabilities || null,
-        expectedGoals: analysis.prediction?.expectedGoals || null,
-        notes: analysis.conclusion || ""
-      };
-      const existing = readBets();
-      const record = {
-        ...entry,
-        status: "elegida",
-        statusLabel: "Análisis guardado · no es una apuesta",
-        mode: "Análisis",
-        odds: "",
-        stake: "",
-        created: entry.analyzedAt
-      };
-      existing.unshift(record);
-      if (saveBets(existing)) {
-        renderBets();
-        renderHistory();
-        logBtn.disabled = true;
-        logBtn.textContent = "Registrado en Seguimiento";
-        showBetFeedback("Análisis guardado localmente. No se ha registrado como apuesta confirmada.", "ok");
-      }
-    });
+  return { reusedFixtureDate: isFuture, fromHistory: fixture.origin === "LOCAL" };
+}
+
+function analyzeFixture(fixture) {
+  if (!fixture) return null;
+  const prefill = applyFixtureToReportForm(fixture);
+  const report = generateMatchReport();
+  if (report && prefill?.fromHistory) {
+    const status = $("#match-report-status");
+    if (status) {
+      status.textContent += ` Partido tomado de tus históricos (${fixture.home?.name} vs ${fixture.away?.name}): el kickoff es el que has elegido, no el del partido antiguo.`;
+    }
   }
-  if (typeof container.scrollIntoView === "function") {
-    container.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const panel = $(".match-report-panel");
+  if (panel && typeof panel.scrollIntoView === "function") {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  return report;
 }
 
 function renderSystemQualityPanel() {
@@ -880,64 +1113,284 @@ function renderSystemQualityPanel() {
     oddsStatus: "No conectadas",
     realMatches,
     leaguesCovered,
+    provenanceVerified: false,
     incompleteCount: checked?.summary?.incompleteCount || 0,
     brier1X2: "N/D", logLoss1X2: "N/D", evaluated: 0
   });
-  const status = $("#historical-import-status");
-  if (status) status.textContent = realMatches
-    ? `${realMatches} partidos importados · ${leaguesCovered} ligas. La procedencia depende del archivo aportado; no está verificada criptográficamente.`
-    : "No hay históricos reales cargados. Importa un JSON exportado desde API-Football.";
 }
 
 
-const HISTORICAL_KEY = "axiom-football-historical-dataset-v1";
+let datasetStore = null;
+let historicalCache = [];
+let pendingPreview = null;
+
 function readHistoricalDataset() {
-  try { const value = JSON.parse(localStorage.getItem(HISTORICAL_KEY) || "[]"); return Array.isArray(value) ? value : []; }
-  catch { return []; }
+  return historicalCache;
 }
-function saveHistoricalDataset(records) {
-  try { localStorage.setItem(HISTORICAL_KEY, JSON.stringify(records)); return true; }
-  catch { setHistoricalImportStatus("No se pudo guardar: almacenamiento local lleno o bloqueado.", "error"); return false; }
+
+async function initHistoricalStore() {
+  if (datasetStore) return historicalCache;
+  const factory = window.AXIOM_IMPORT?.createBrowserDatasetStore;
+  if (typeof factory !== "function") return historicalCache;
+  try {
+    datasetStore = factory();
+    await datasetStore.ready;
+    historicalCache = datasetStore.getAll();
+  } catch (error) {
+    setHistoricalImportStatus(`No se pudo preparar el guardado local: ${error?.message || "error"}`, "error");
+  }
+  return historicalCache;
 }
+
 function setHistoricalImportStatus(message, tone = "") {
   const el = $("#historical-import-status");
   if (el) { el.textContent = message; el.dataset.tone = tone; }
 }
+
+function groupByLeagueSeason(records) {
+  const map = new Map();
+  for (const record of records) {
+    const key = `${record.leagueId}:${record.season}`;
+    const entry = map.get(key) || { leagueId: record.leagueId, season: record.season, count: 0 };
+    entry.count += 1;
+    map.set(key, entry);
+  }
+  return [...map.values()].sort(
+    (a, b) => Number(a.leagueId) - Number(b.leagueId) || Number(a.season) - Number(b.season)
+  );
+}
+
+function renderHistoricalSummary() {
+  const summaryEl = $("#historical-summary");
+  const integrityEl = $("#historical-integrity");
+  const records = readHistoricalDataset();
+  if (!summaryEl || !integrityEl) return;
+
+  const statusEl = $("#historical-import-status");
+  if (records.length === 0) {
+    summaryEl.innerHTML = '<p class="historical-empty">Sin históricos guardados en este dispositivo.</p>';
+    integrityEl.innerHTML = "";
+    if (statusEl) statusEl.textContent = "Sin históricos importados. Se guardan solo en este dispositivo.";
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = `${records.length} partidos en este dispositivo (${records.length === 1 ? "1 registro" : "importación local"}).`;
+  }
+
+  const groups = groupByLeagueSeason(records);
+  const real = records.filter((record) => (record.dataSource ?? record.source) === "REAL").length;
+  const unverified = records.filter((record) => record.provenance?.verification === "UNVERIFIED").length;
+  summaryEl.innerHTML = `
+    <div class="historical-metrics">
+      <span><b>${records.length}</b> partidos</span>
+      <span><b>${groups.length}</b> liga-temporada</span>
+      <span><b>${real}</b> reales</span>
+      <span><b>${unverified}</b> sin verificar</span>
+    </div>
+    <ul class="historical-seasons">${groups.map((group) => `<li>${esc(leagueName(group.leagueId))} · ${esc(String(group.season))}: ${group.count} partidos</li>`).join("")}</ul>`;
+
+  const manifests = window.AXIOM_IMPORT_STATE?.manifests || [];
+  integrityEl.innerHTML = manifests.length
+    ? `<p class="historical-integrity-title">Integridad por liga y temporada</p><ul class="historical-seasons">${manifests.map((manifest) => `<li>${esc(leagueName(manifest.leagueId))} · ${esc(String(manifest.season))}: ${manifest.fixtures} partidos · ${esc(String(manifest.status))} · <code>${esc(String(manifest.checksum).slice(0, 19))}…</code></li>`).join("")}</ul>`
+    : '<p class="historical-empty">Integridad pendiente: confirma una importación para calcular manifiestos y checksums.</p>';
+}
+
+async function refreshHistoricalViews() {
+  await initHistoricalStore();
+  const records = readHistoricalDataset();
+  if (records.length > 0 && typeof window.AXIOM_IMPORT?.buildImportManifests === "function") {
+    try {
+      window.AXIOM_IMPORT_STATE = { manifests: await window.AXIOM_IMPORT.buildImportManifests(records) };
+    } catch {
+      window.AXIOM_IMPORT_STATE = { manifests: [] };
+    }
+  }
+  renderHistoricalSummary();
+  renderReportLog();
+  renderSystemQualityPanel();
+  updateDashboardMetrics();
+  refreshMatchReportOptions();
+  renderFixturesList(allFixtures);
+}
+
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+
+function importSizeError(file) {
+  if (!file || file.size <= MAX_IMPORT_BYTES) return null;
+  return `El archivo pesa ${(file.size / 1024 / 1024).toFixed(1)} MB; el límite local es 25 MB. Divide la temporada en varios archivos.`;
+}
+
+/** Lista corta de identificadores para no inundar la vista previa. */
+function idList(ids, limit = 10) {
+  const list = ids.slice(0, limit).map((id) => `<code>${esc(String(id))}</code>`).join(", ");
+  return ids.length > limit ? `${list} y ${ids.length - limit} más` : list;
+}
+
+function renderHistoricalPreview(preview) {
+  const container = $("#historical-preview");
+  if (!container) return;
+  container.hidden = false;
+
+  const groups = preview.summary.byLeagueSeason
+    .map((group) => `<li>${esc(leagueName(group.leagueId))} · ${esc(String(group.season))}: ${group.accepted}</li>`)
+    .join("");
+  const duplicates = preview.duplicates
+    .slice(0, 20)
+    .map((entry) => `<li>Fila ${entry.row} · fixture ${esc(String(entry.fixtureId))} · ${esc(entry.kind)}</li>`)
+    .join("");
+  const rows = preview.rejected
+    .slice(0, 20)
+    .map((entry) => `<tr><td>${entry.row}</td><td>${esc(String(entry.record?.fixtureId ?? "—"))}</td><td>${esc(entry.errors.join(" · "))}</td></tr>`)
+    .join("");
+
+  container.innerHTML = `
+    <div class="historical-metrics">
+      <span><b>${preview.summary.accepted}</b> aceptados</span>
+      <span><b>${preview.summary.rejected}</b> rechazados</span>
+      <span><b>${preview.summary.duplicates}</b> duplicados</span>
+      <span><b>${preview.summary.updates}</b> actualizaciones</span>
+    </div>
+    <p>Formato detectado: <b>${esc(preview.format)}</b> · Checksum: <code>${preview.checksum ? `${esc(preview.checksum.slice(0, 19))}…` : "N/D"}</code></p>
+    <p>Procedencia declarada: <b>${preview.summary.sources.real}</b> reales · <b>${preview.summary.sources.synthetic}</b> sintéticos.</p>
+    ${groups ? `<p>Ligas y temporadas:</p><ul class="historical-seasons">${groups}</ul>` : ""}
+    ${duplicates ? `<p>Duplicados:</p><ul class="historical-seasons">${duplicates}</ul>` : ""}
+    ${rows ? `<table class="historical-table"><thead><tr><th>Fila</th><th>Fixture</th><th>Motivo</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${preview.blockers.length
+      ? `<div class="historical-blockers">${preview.blockers.map((blocker) => `<p>${esc(blocker)}</p>`).join("")}</div>`
+      : '<p class="historical-ok">Listo para confirmar.</p>'}`;
+}
+
 $("#historical-import-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const file = $("#historical-json-file")?.files?.[0];
-  if (!file) return setHistoricalImportStatus("Selecciona un archivo JSON.", "error");
-  if (!$("#historical-source-confirm")?.checked) return setHistoricalImportStatus("Confirma que el archivo procede de una exportación real de API-Football.", "error");
+  if (!file) return setHistoricalImportStatus("Selecciona un archivo JSON o CSV.", "error");
+  if (!$("#historical-source-confirm")?.checked) return setHistoricalImportStatus("Declara que el archivo procede de datos reales.", "error");
+  const sizeError = importSizeError(file);
+  if (sizeError) return setHistoricalImportStatus(sizeError, "error");
+  const importApi = window.AXIOM_IMPORT;
+  if (!importApi?.buildImportPreview) return setHistoricalImportStatus("El módulo de importación no está disponible.", "error");
+
   try {
-    const payload = JSON.parse(await file.text());
-    const importedAt = new Date().toISOString();
-    const apiShape = Array.isArray(payload?.response);
-    const raw = Array.isArray(payload) ? payload : Array.isArray(payload?.records) ? payload.records : apiShape ? payload.response : null;
-    if (!raw) throw new Error("Formato no reconocido: se espera un array, { records: [...] } o respuesta API-Football { response: [...] }.");
-    const records = raw.map(item => {
-      if (apiShape || item?.fixture) return window.AXIOM_HISTORY.normalizeApiFixture(item, { fetchedAt: importedAt, dataSource: "REAL" });
-      return { ...item, fixtureId: item.fixtureId ?? item.matchId, dataSource: item.dataSource ?? item.source, fetchedAt: item.fetchedAt ?? item.ingestionTimestamp ?? importedAt };
-    }).filter(Boolean);
-    const result = window.AXIOM_HISTORY.validateHistoricalDataset(records);
-    if (!result.summary.realCount || result.summary.incompleteCount || result.summary.duplicateCount) {
-      throw new Error(`Validación rechazada: válidos ${result.summary.realCount}, incompletos ${result.summary.incompleteCount}, duplicados ${result.summary.duplicateCount}. Revisa IDs, liga, temporada, fecha, marcador y estado FT/AET/PEN.`);
-    }
-    const merged = new Map(readHistoricalDataset().map(r => [String(r.fixtureId ?? r.matchId), r]));
-    for (const record of result.real) merged.set(String(record.fixtureId), record);
-    const next = [...merged.values()];
-    if (!saveHistoricalDataset(next)) return;
-    $("#historical-import-form").reset();
-    renderSystemQualityPanel();
-    updateDashboardMetrics();
-    setHistoricalImportStatus(`Importados ${result.summary.realCount} registros válidos. Total almacenado en este navegador: ${next.length}. Verifica la procedencia del archivo.`, "ok");
-  } catch (error) { setHistoricalImportStatus(error?.message || "No se pudo leer el archivo.", "error"); }
+    const content = await file.text();
+    const delimiter = $("#historical-csv-delimiter")?.value || null;
+    pendingPreview = await importApi.buildImportPreview({
+      content,
+      format: $("#historical-format")?.value || "AUTO",
+      fileName: file.name,
+      existingRecords: readHistoricalDataset(),
+      csv: delimiter ? { delimiter } : {}
+    });
+    renderHistoricalPreview(pendingPreview);
+    const confirmBtn = $("#historical-confirm-btn");
+    const cancelBtn = $("#historical-cancel-btn");
+    if (confirmBtn) confirmBtn.disabled = !pendingPreview.ok;
+    if (cancelBtn) cancelBtn.disabled = false;
+    setHistoricalImportStatus(
+      pendingPreview.ok
+        ? `Vista previa: ${pendingPreview.summary.accepted} aceptados, ${pendingPreview.summary.rejected} rechazados, ${pendingPreview.summary.duplicates} duplicados. Confirma para guardar.`
+        : `Vista previa bloqueada: ${pendingPreview.blockers.join(" ")}`,
+      pendingPreview.ok ? "ok" : "error"
+    );
+  } catch (error) {
+    pendingPreview = null;
+    setHistoricalImportStatus(error?.message || "No se pudo leer el archivo.", "error");
+  }
 });
-$("#historical-clear-btn")?.addEventListener("click", () => {
+
+$("#historical-confirm-btn")?.addEventListener("click", async () => {
+  if (!pendingPreview?.ok) return;
+  const importApi = window.AXIOM_IMPORT;
+  try {
+    const merged = importApi.applyImport(pendingPreview, readHistoricalDataset());
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.replaceAll(merged.records);
+    // La caché en memoria también se actualiza: sin esto el informe, el panel y
+    // las tarjetas seguían leyendo el dataset anterior hasta recargar la página.
+    historicalCache = merged.records;
+    const accepted = pendingPreview.summary.accepted;
+    const noop = pendingPreview.noop === true;
+    const duplicateCount = pendingPreview.summary.duplicates;
+    pendingPreview = null;
+    const previewEl = $("#historical-preview");
+    if (previewEl) { previewEl.hidden = true; previewEl.innerHTML = ""; }
+    const confirmBtn = $("#historical-confirm-btn");
+    const cancelBtn = $("#historical-cancel-btn");
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (cancelBtn) cancelBtn.disabled = true;
+    $("#historical-import-form")?.reset();
+    renderMatchReport(null);
+    setMatchReportStatus("Históricos actualizados: vuelve a analizar el partido.");
+    await refreshHistoricalViews();
+    setHistoricalImportStatus(
+      noop
+        ? `Nada que importar: los ${duplicateCount} registros ya estaban guardados. Total: ${merged.records.length}.`
+        : `Importación completada: ${accepted} aceptados (${merged.added} nuevos, ${merged.updated} actualizados). Total: ${merged.records.length}. Procedencia declarada por el usuario, no verificada.`,
+      noop ? "warning" : "ok"
+    );
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudo guardar la importación.", "error");
+  }
+});
+
+$("#historical-cancel-btn")?.addEventListener("click", () => {
+  pendingPreview = null;
+  const previewEl = $("#historical-preview");
+  if (previewEl) { previewEl.hidden = true; previewEl.innerHTML = ""; }
+  const confirmBtn = $("#historical-confirm-btn");
+  const cancelBtn = $("#historical-cancel-btn");
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (cancelBtn) cancelBtn.disabled = true;
+  setHistoricalImportStatus("Importación cancelada. No se guardó nada.");
+});
+
+$("#historical-clear-btn")?.addEventListener("click", async () => {
   if (!confirm("¿Eliminar todos los históricos guardados en este dispositivo?")) return;
-  localStorage.removeItem(HISTORICAL_KEY);
-  renderSystemQualityPanel();
-  updateDashboardMetrics();
-  setHistoricalImportStatus("Históricos locales eliminados.");
+  try {
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.clear();
+    historicalCache = [];
+    window.AXIOM_IMPORT_STATE = { manifests: [] };
+    renderMatchReport(null);
+    setMatchReportStatus("Históricos borrados: el informe anterior ya no se puede reproducir.");
+    await refreshHistoricalViews();
+    setHistoricalImportStatus("Históricos locales eliminados.");
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudieron borrar los históricos.", "error");
+  }
+});
+
+$("#historical-backtest-btn")?.addEventListener("click", () => {
+  const container = $("#historical-backtest");
+  const validation = window.AXIOM_VALIDATION;
+  if (!container || !validation?.runWalkForwardBacktest) return;
+
+  const records = readHistoricalDataset().filter((record) => (record.dataSource ?? record.source) === "REAL");
+  if (records.length === 0) {
+    container.innerHTML = '<p class="historical-empty">No hay históricos reales importados.</p>';
+    return;
+  }
+
+  const backtest = validation.runWalkForwardBacktest(records);
+  const status = validation.evaluateModelValidationStatus({
+    dataOrigin: "REAL",
+    provenanceVerified: records.every((record) => record.provenance?.verification === "CHECKSUM_MATCHED"),
+    realMatches: records.length,
+    evaluated: backtest.dixonColes.evaluated,
+    leaguesCovered: new Set(records.map((record) => Number(record.leagueId))).size,
+    brier1X2: backtest.dixonColes.brier1X2,
+    logLoss1X2: backtest.dixonColes.logLoss1X2
+  });
+
+  const metric = (value) => (Number.isFinite(value) ? value.toFixed(4) : "N/D");
+  container.innerHTML = `
+    <div class="historical-metrics">
+      <span><b>${backtest.dixonColes.evaluated}</b> predicciones</span>
+      <span>Brier <b>${metric(backtest.dixonColes.brier1X2)}</b></span>
+      <span>Log-Loss <b>${metric(backtest.dixonColes.logLoss1X2)}</b></span>
+      <span>ECE <b>${metric(backtest.dixonColes.ece1X2)}</b></span>
+    </div>
+    <p class="historical-status ${status.isModelValidated ? "is-valid" : "is-invalid"}">${esc(status.label)}</p>
+    <ul class="historical-seasons">${status.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`;
 });
 
 const fixturesListEl = $("#fixtures-list");
@@ -946,8 +1399,8 @@ if (fixturesListEl) {
     const btn = e.target.closest("[data-analyze-id]");
     if (!btn) return;
     const id = btn.getAttribute("data-analyze-id");
-    const fixture = allFixtures.find((f) => String(f.id) === String(id));
-    if (fixture) renderSelectedMatchAnalysis(fixture);
+    const fixture = [...allFixtures, ...localFixtures()].find((f) => String(f.id) === String(id));
+    if (fixture) analyzeFixture(fixture);
   });
 }
 
@@ -957,5 +1410,752 @@ function refreshDerivedPanels() {
 }
 
 window.addEventListener("axiom:analytics-ready", refreshDerivedPanels);
-window.addEventListener("axiom:history-ready", refreshDerivedPanels);
+const MARKET_FAMILY_TABS = [
+  { id: "RESULT", label: "Resultado y goles" },
+  { id: "CORNERS", label: "Corners" },
+  { id: "CARDS", label: "Tarjetas" },
+  { id: "SHOTS", label: "Tiros y estadísticas" },
+  { id: "PLAYERS", label: "Jugadores" }
+];
+
+let statMarketsEvaluation = null;
+let statMarketsFamily = "RESULT";
+let pendingStatsPreview = null;
+
+let matchReport = null;
+
+function leagueName(leagueId) {
+  return window.AXIOM_LEAGUES?.leagueLabel?.(leagueId) ?? `Liga ${leagueId}`;
+}
+
+/** Misma etiqueta en pantalla, Markdown y registro: una sola fuente. */
+function scopeLabel(report) {
+  const exportApi = window.AXIOM_REPORT_EXPORT;
+  if (typeof exportApi?.reportScopeLabel === "function") {
+    return exportApi.reportScopeLabel(report, { leagueLabel: leagueName });
+  }
+  const leagues = report?.scope?.leagues ?? [];
+  if (report?.leagueId) return leagueName(report.leagueId);
+  if (leagues.length === 1) return leagueName(leagues[0]);
+  if (leagues.length > 1) return `${leagues.length} competiciones`;
+  return "Competición sin identificar";
+}
+
+/** Partidos analizables sin calendario: uno por liga y temporada importada. */
+function localFixtures() {
+  const api = window.AXIOM_REPORT_REQUEST;
+  if (typeof api?.localFixtureCandidates !== "function") return [];
+  return api.localFixtureCandidates(readHistoricalDataset());
+}
+
+function datasetTeamIndex(dataset) {
+  const teams = new Map();
+  for (const record of dataset) {
+    if (record.homeTeamId != null && record.homeTeamName) teams.set(Number(record.homeTeamId), record.homeTeamName);
+    if (record.awayTeamId != null && record.awayTeamName) teams.set(Number(record.awayTeamId), record.awayTeamName);
+  }
+  return new Map([...teams].sort((a, b) => String(a[1]).localeCompare(String(b[1]))));
+}
+
+function refreshMatchReportOptions() {
+  const dataset = readHistoricalDataset();
+  const list = $("#report-teams");
+  if (list) {
+    list.innerHTML = [...datasetTeamIndex(dataset)]
+      .map(([id, name]) => `<option value="${esc(name)}">${esc(String(id))}</option>`)
+      .join("");
+  }
+
+  const select = $("#report-competition");
+  const seasonSelect = $("#report-season");
+  const leagueOf = (record) => Number(record.leagueId);
+  const seasonOf = (record) => Number(record.season);
+  const unique = (values) => [...new Set(values.filter((id) => Number.isFinite(id) && id > 0))].sort((a, b) => a - b);
+
+  const fillSeasons = (records) => {
+    if (!seasonSelect) return;
+    const current = seasonSelect.value;
+    const seasons = unique(records.map(seasonOf));
+    seasonSelect.innerHTML = `<option value="">Todas las temporadas</option>${seasons
+      .map((id) => `<option value="${id}">${id}</option>`)
+      .join("")}`;
+    seasonSelect.value = seasons.some((id) => String(id) === current) ? current : "";
+  };
+
+  if (select) {
+    const current = select.value;
+    const leagues = unique(dataset.map(leagueOf));
+    select.innerHTML = `<option value="">Todas las competiciones</option>${leagues
+      .map((id) => `<option value="${id}">${esc(leagueName(id))}</option>`)
+      .join("")}`;
+    select.value = leagues.some((id) => String(id) === current) ? current : "";
+    // La temporada depende de la competición elegida: no se ofrecen combinaciones vacías.
+    const scoped = select.value ? dataset.filter((record) => String(leagueOf(record)) === select.value) : dataset;
+    fillSeasons(scoped);
+  } else {
+    fillSeasons(dataset);
+  }
+
+  const date = $("#report-date");
+  if (date && !date.value) date.value = new Date().toISOString().slice(0, 10);
+}
+
+function reportFormChip(entry) {
+  const tone = entry.outcome === "W" ? "win" : entry.outcome === "L" ? "loss" : "draw";
+  const venue = entry.venue === "home" ? "vs" : "@";
+  const title = `${new Date(entry.date).toISOString().slice(0, 10)} ${venue} ${entry.opponent}: ${entry.goalsFor}-${entry.goalsAgainst}`;
+  return `<span class="report-form-chip is-${tone}" title="${esc(title)}">${entry.outcome}</span>`;
+}
+
+function reportTeamCard(team, role) {
+  const form = team.form.length
+    ? team.form.map(reportFormChip).join("")
+    : '<span class="subtle tiny">Sin partidos jugados</span>';
+  const average = (value) => (Number.isFinite(value) ? value.toFixed(2) : "—");
+  const split = team.venueSplit;
+  const leagues = Array.isArray(team.competitions) && team.competitions.length > 1
+    ? `<p class="report-split">Muestra de ${team.competitions.length} competiciones: ${team.competitions.map((id) => esc(leagueName(id))).join(" · ")}</p>`
+    : "";
+  return `<article class="report-team-card">
+    <div class="report-team-head"><b>${esc(team.name)}</b><span class="tag neutral">${role}</span></div>
+    <div class="report-team-metrics">
+      <span><b>${team.matches}</b> partidos</span>
+      <span><b>${team.wins}</b>V · <b>${team.draws}</b>E · <b>${team.losses}</b>D</span>
+      <span>GF ${average(team.goalsFor)} · GC ${average(team.goalsAgainst)}</span>
+    </div>
+    <p class="report-split">En casa: ${split.home.matches} partidos, GF ${average(split.home.goalsFor)} · GC ${average(split.home.goalsAgainst)}</p>
+    <p class="report-split">Fuera: ${split.away.matches} partidos, GF ${average(split.away.goalsFor)} · GC ${average(split.away.goalsAgainst)}</p>
+    ${leagues}
+    <div class="report-form">${form}</div>
+  </article>`;
+}
+
+function blockedBanner(report) {
+  if (!report.blocked) return "";
+  const records = report.traceability?.records ?? {};
+  return `<div class="report-blocked" role="alert">
+      <b>Datos mezclados: informe bloqueado</b>
+      <p>Hay ${esc(String(records.test ?? 0))} registros de prueba y ${esc(String(records.real ?? 0))} reales en la ventana del partido. El motor no publica probabilidades ni EV mientras convivan.</p>
+      <p class="subtle tiny">Excluye los registros sintéticos (Sistema → Borrar históricos locales y vuelve a importar solo el archivo real) y genera el informe otra vez.</p>
+    </div>`;
+}
+
+function traceabilityBlock(report) {
+  const trace = report.traceability;
+  if (!trace) return "";
+  const manifest = trace.manifest
+    ? `manifiesto <b>${esc(String(trace.manifest.id))}</b> · ${esc(String(trace.manifest.fixtures ?? "?"))} partidos · ${esc(String(trace.manifest.status ?? "?"))} · <code>${esc(String(trace.manifest.checksum ?? "sin checksum").slice(0, 19))}…</code>`
+    : "sin manifiesto de importación";
+  const scope = report.scope ?? {};
+  const alcance = scope.applied
+    ? `<span class="tag neutral">filtro: ${esc(
+        [scope.leagueId ? `liga ${scope.leagueId}` : null, scope.season ? `temporada ${scope.season}` : null].filter(Boolean).join(" · ")
+      )} · ${esc(String(scope.removed))} descartados</span>`
+    : `<span class="tag ${scope.leagues?.length > 1 || scope.seasons?.length > 1 ? "warning" : "neutral"}">${esc(scopeLabel(report))}</span>`;
+  return `<div class="report-trace">
+      <span class="tag neutral">${esc(trace.modeLabel)}</span>
+      <span class="tag ${trace.records.test > 0 ? "warning" : "neutral"}">usados ${esc(String(trace.records.used))} · excluidos ${esc(String(trace.records.excluded))}</span>
+      ${alcance}
+      <p class="subtle tiny">Procedencia declarada: ${esc(report.provenance.label)}. Registros considerados ${esc(String(trace.records.considered))} (reales ${esc(String(trace.records.real))}, prueba ${esc(String(trace.records.test))}). ${manifest}.</p>
+    </div>`;
+}
+
+let lastMatchReport = null;
+
+function setMatchReportStatus(message, tone = "") {
+  const status = $("#match-report-status");
+  if (!status) return;
+  status.textContent = message;
+  status.className = `historical-import-status${tone ? ` is-${tone}` : ""}`;
+}
+
+async function copyMatchReport() {
+  const exportApi = window.AXIOM_REPORT_EXPORT;
+  if (!lastMatchReport || !exportApi?.reportToMarkdown) {
+    setMatchReportStatus("Genera un informe antes de copiarlo.", "warning");
+    return;
+  }
+  const markdown = exportApi.reportToMarkdown(lastMatchReport.report, {
+    competition: lastMatchReport.competition
+  });
+  try {
+    await navigator.clipboard.writeText(markdown);
+    setMatchReportStatus("Informe copiado al portapapeles con su procedencia y manifiesto.", "ok");
+  } catch {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `axiom-informe-${day}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setMatchReportStatus("Portapapeles no disponible: el informe se descargó en Markdown.", "warning");
+  }
+}
+
+function renderMatchReport(report) {
+  const output = $("#match-report-output");
+  if (!output) return;
+  if (!report) {
+    output.innerHTML = "";
+    lastMatchReport = null;
+    return;
+  }
+
+  const provenanceTone = report.provenance.origin === "REAL" ? "green" : "warning";
+  const notes = report.notes.length
+    ? `<ul class="report-notes">${report.notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul>`
+    : "";
+  const competition = scopeLabel(report);
+  const h2h = report.headToHead;
+  const reference = report.reference ?? { utcLabel: report.referenceDate, zoneLabel: null };
+  const referenceLabel = reference.zoneLabel ? `${reference.zoneLabel} · ${reference.utcLabel}` : reference.utcLabel;
+
+  const families = report.families
+    .map((family) => {
+      const availableMarkets = family.markets.filter((market) => market.available);
+      const insufficientMarkets = family.markets.filter((market) => !market.available);
+      const settlement = family.settlement?.id ? ` · tarjetas: ${family.settlement.label ?? family.settlement.id}` : "";
+      const body = availableMarkets.length
+        ? `<div class="report-market-grid">${availableMarkets.map(renderMarketCard).join("")}</div>`
+        : '<p class="subtle tiny">Ningún mercado de esta familia tiene muestra suficiente.</p>';
+      const missing = insufficientMarkets.length
+        ? `<details class="report-missing"><summary>${insufficientMarkets.length} ${insufficientMarkets.length === 1 ? "mercado" : "mercados"} con datos insuficientes</summary><ul>${insufficientMarkets
+            .map(
+              (market) =>
+                `<li><b>${esc(market.label)}</b> — ${esc(market.reason || "Datos insuficientes.")}<br><span class="subtle tiny">${esc(
+                  market.importHint || ""
+                )}</span></li>`
+            )
+            .join("")}</ul></details>`
+        : "";
+      const firstWithData = report.families.find((candidate) => candidate.available > 0);
+      const open = family === firstWithData;
+      return `<details class="report-family" ${open ? "open" : ""}>
+        <summary><b>${esc(family.label)}</b> · ${family.available}/${family.total} ${family.total === 1 ? "mercado" : "mercados"} con datos${esc(settlement)}</summary>
+        ${body}${missing}
+      </details>`;
+    })
+    .join("");
+
+  lastMatchReport = { report, competition };
+  output.innerHTML = `
+    <div class="report-head">
+      <div>
+        <h4>${esc(report.teams.home.name)} vs ${esc(report.teams.away.name)}</h4>
+        <p class="subtle tiny">${esc(competition)} · kickoff ${esc(referenceLabel)}</p>
+      </div>
+      <div class="report-head-actions">
+        <span class="tag ${provenanceTone}">${esc(report.provenance.label)}</span>
+        <button class="secondary-btn small" type="button" data-report-action="save">Guardar informe</button>
+        <button class="secondary-btn small" type="button" data-report-action="copy">Copiar informe</button>
+      </div>
+    </div>
+    ${blockedBanner(report)}
+    ${notes}
+    ${traceabilityBlock(report)}
+    <div class="report-data-grid">
+      ${reportTeamCard(report.teams.home, "local")}
+      ${reportTeamCard(report.teams.away, "visitante")}
+    </div>
+    <p class="report-h2h">Enfrentamientos registrados: <b>${h2h.matches}</b> · ${h2h.homeWins} victorias del local · ${h2h.draws} empates · ${h2h.awayWins} del visitante.</p>
+    <div class="report-families">${families || '<p class="subtle">Sin mercados evaluables.</p>'}</div>
+    <p class="report-disclaimer">Modelo <b>NO VALIDADO</b>: las probabilidades son estimaciones del histórico disponible y ninguna selección es garantía de beneficio. Las cuotas las introduces tú; sin cuota verificable no hay valor calculable.</p>`;
+}
+
+function reportMarketById(id) {
+  if (!matchReport?.evaluation) return null;
+  for (const family of matchReport.evaluation.families) {
+    const market = family.markets.find((entry) => entry.id === id);
+    if (market) return market;
+  }
+  return null;
+}
+
+$("#match-report-output")?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-report-action='copy']")) copyMatchReport();
+  if (event.target.closest("[data-report-action='save']")) saveMatchReport();
+});
+
+/**
+ * Un informe guardado es una foto: se muestra tal como se publicó, sin
+ * recalcular, para poder auditarlo aunque los históricos cambien después.
+ */
+function renderSavedSnapshot(entry) {
+  const detail = $("#report-log-detail");
+  if (!detail) return;
+  if (!entry) {
+    detail.innerHTML = "";
+    return;
+  }
+  const blocks = (entry.markets ?? []).map((market) => {
+    const selections = (market.selections ?? [])
+      .map((selection) => {
+        // Sin la devolución, dos líneas con la misma probabilidad mostraban cuotas
+        // justas distintas y parecía un error de cálculo.
+        const refund = Number(selection.push);
+        const refundNote = Number.isFinite(refund) && refund > 0.0001
+          ? ` · devolución ${(refund * 100).toFixed(1)}%`
+          : "";
+        return `<li>${esc(selection.label)} · ${(Number(selection.probability) * 100).toFixed(1)}%${refundNote} · justa ${Number.isFinite(Number(selection.fairOdds)) ? Number(selection.fairOdds).toFixed(2) : "—"}</li>`;
+      })
+      .join("");
+    return `<article class="snapshot-market">
+      <b>${esc(market.label ?? "—")}</b>
+      <span class="tag neutral">${esc(String(market.familyId ?? "").toUpperCase())}${market.model ? ` · ${esc(market.model)}` : ""}</span>
+      ${selections ? `<ul>${selections}</ul>` : '<p class="subtle tiny">Sin selecciones publicadas.</p>'}
+    </article>`;
+  }).join("");
+  const checksum = entry.manifest?.checksum ?? "sin manifiesto";
+  detail.innerHTML = `
+    <article class="panel">
+      <div class="panel-head"><div><div class="eyebrow">FOTO GUARDADA</div><h3>${esc(entry.teams?.home?.name ?? "—")} vs ${esc(entry.teams?.away?.name ?? "—")}</h3></div><span class="tag neutral">${(entry.markets ?? []).length} mercados</span></div>
+      <p class="subtle tiny snapshot-meta">${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(String(entry.kickoff ?? "—").replace("T", " ").slice(0, 16))} · ${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)}</p>
+      <p class="subtle tiny">Esta foto no se recalcula: refleja lo que el modelo publicó cuando se guardó. Sin resultados verificados no se calcula ROI ni calibración.</p>
+      ${blocks ? `<div class="snapshot-markets">${blocks}</div>` : '<p class="subtle">El informe se guardó sin mercados publicados.</p>'}
+    </article>`;
+  detail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+$("#report-log-list")?.addEventListener("click", (event) => {
+  const view = event.target.closest("[data-report-log-view]");
+  if (view) {
+    const entry = readReportLog().find((item) => item.id === view.dataset.reportLogView) ?? null;
+    renderSavedSnapshot(entry);
+    return;
+  }
+  const button = event.target.closest("[data-report-log-delete]");
+  if (button) deleteReportSnapshot(button.dataset.reportLogDelete);
+});
+
+$("#match-report-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  generateMatchReport();
+});
+
+/**
+ * Único punto de entrada del informe: lo usan el formulario y «Analizar
+ * partido». Siempre limpia el informe anterior antes de calcular, para que
+ * nunca se muestre ni se guarde un resultado viejo.
+ */
+function generateMatchReport() {
+  const status = $("#match-report-status");
+  const dataset = readHistoricalDataset();
+  const reportApi = window.AXIOM_REPORT;
+  const requestApi = window.AXIOM_REPORT_REQUEST;
+
+  matchReport = null;
+  renderMatchReport(null);
+
+  if (!reportApi?.buildMatchReport) {
+    setMatchReportStatus("El módulo de informes no está disponible todavía.", "warning");
+    return null;
+  }
+
+  const homeResolution = resolveTeamCandidates($("#report-home")?.value, dataset);
+  const awayResolution = resolveTeamCandidates($("#report-away")?.value, dataset);
+  const homeTeamId = homeResolution.reason === "ambiguous" ? null : homeResolution.id;
+  const awayTeamId = awayResolution.reason === "ambiguous" ? null : awayResolution.id;
+
+  const dateValue = $("#report-date")?.value;
+  const timeValue = $("#report-time")?.value || "12:00";
+  const timeZone = $("#report-zone")?.value || window.AXIOM_TIME?.DEFAULT_TIME_ZONE || "America/Bogota";
+  const kickoff = dateValue
+    ? window.AXIOM_TIME?.zonedDateTimeToUtc?.({ date: dateValue, time: timeValue, timeZone })
+    : null;
+
+  const problems = requestApi?.reportRequestProblems
+    ? requestApi.reportRequestProblems({
+        datasetSize: dataset.length,
+        home: homeResolution,
+        away: awayResolution,
+        kickoff
+      })
+    : [];
+  if (problems.length) {
+    setMatchReportStatus(requestApi.summarizeReportProblems(problems), "warning");
+    return null;
+  }
+
+  try {
+    matchReport = reportApi.buildMatchReport({
+      dataset,
+      homeTeamId,
+      awayTeamId,
+      kickoff,
+      timeZone,
+      leagueId: $("#report-competition")?.value || null,
+      season: $("#report-season")?.value || null,
+      leagueLabel: leagueName,
+      cardSettlement: $("#report-settlement")?.value || "STANDARD",
+      manifests: window.AXIOM_IMPORT_STATE?.manifests || []
+    });
+  } catch (error) {
+    matchReport = null;
+    setMatchReportStatus(`No se pudo generar el informe: ${error?.message || "error desconocido"}.`, "warning");
+    return null;
+  }
+
+  const summary = matchReport.evaluation?.summary ?? { available: 0, insufficient: 0 };
+  if (matchReport.blocked) {
+    setMatchReportStatus(
+      "Informe bloqueado: hay datos reales y de prueba mezclados; no se publican probabilidades ni EV.",
+      "warning"
+    );
+  } else if (summary.available === 0) {
+    setMatchReportStatus(
+      `Ningún mercado tiene muestra suficiente para este alcance. ${matchReport.provenance.label}. Importa más partidos o cambia competición/temporada.`,
+      "warning"
+    );
+  } else {
+    setMatchReportStatus(
+      `Informe listo: ${summary.available} mercados con datos y ${summary.insufficient} con datos insuficientes. ${matchReport.provenance.label}.`,
+      ""
+    );
+  }
+  renderMatchReport(matchReport);
+  return matchReport;
+}
+
+$("#match-report-output")?.addEventListener("input", (event) => {
+  const input = event.target.closest(".market-odds-input");
+  if (!input || !matchReport) return;
+  const market = reportMarketById(input.dataset.market);
+  const selection = market?.probabilities?.[Number(input.dataset.index)];
+  if (!selection) return;
+
+  const odds = Number(input.value);
+  selection.userOdds = Number.isFinite(odds) && odds > 1 ? odds : null;
+
+  const ev = marketEv(selection.probability, selection.userOdds, selection.push);
+  const cell = input.closest("tr")?.querySelector(".market-ev");
+  if (cell) {
+    cell.textContent = ev === null ? "—" : `${(ev * 100).toFixed(1)}%`;
+    cell.classList.toggle("ev-positive", ev !== null && ev > 0);
+    cell.classList.toggle("ev-negative", ev !== null && ev <= 0);
+  }
+});
+
+function resolveTeamId(value, dataset) {
+  const resolution = resolveTeamCandidates(value, dataset);
+  return resolution.reason === "ambiguous" ? null : resolution.id;
+}
+
+/**
+ * Resuelve un equipo por ID o nombre. Un nombre repetido en dos IDs distintos
+ * es ambiguo: se devuelven los candidatos en vez de elegir uno al azar.
+ */
+function resolveTeamCandidates(value, dataset) {
+  const text = String(value ?? "").trim();
+  if (!text) return { id: null, candidates: [], reason: "empty" };
+
+  const numeric = Number(text);
+  if (Number.isFinite(numeric) && numeric > 0) {
+    const known = dataset.some(
+      (record) => Number(record.homeTeamId) === numeric || Number(record.awayTeamId) === numeric
+    );
+    return { id: numeric, candidates: [{ id: numeric, name: `ID ${numeric}` }], reason: known ? "id" : "unknown-id" };
+  }
+
+  const lowered = text.toLowerCase();
+  const found = new Map();
+  for (const record of dataset) {
+    if (String(record.homeTeamName ?? "").toLowerCase() === lowered) found.set(Number(record.homeTeamId), record.homeTeamName);
+    if (String(record.awayTeamName ?? "").toLowerCase() === lowered) found.set(Number(record.awayTeamId), record.awayTeamName);
+  }
+  const candidates = [...found].map(([id, name]) => ({ id, name }));
+  if (candidates.length === 0) return { id: null, candidates, reason: "not-found" };
+  return { id: candidates[0].id, candidates, reason: candidates.length > 1 ? "ambiguous" : "name" };
+}
+
+/** Mensaje para un equipo que no se puede resolver sin ambigüedad. */
+function teamResolutionMessage(label, resolution) {
+  if (resolution.reason === "ambiguous") {
+    const options = resolution.candidates.map((candidate) => `${candidate.name} (ID ${candidate.id})`).join(", ");
+    return `El ${label} coincide con varios equipos: ${options}. Escribe el ID numérico para desambiguar.`;
+  }
+  return `No se encontró el ${label} en los históricos (usa un nombre de la lista o su ID).`;
+}
+
+function marketEv(probability, odds, push = 0) {
+  const engine = window.AXIOM_MARKETS;
+  if (!engine || typeof engine.expectedValue !== "function") return null;
+  return engine.expectedValue(probability, odds, push);
+}
+
+function confidenceBadge(confidence) {
+  const level = String(confidence?.level || "INSUFICIENTE").toLowerCase();
+  return `<span class="confidence-badge level-${esc(level)}">${esc(level.toUpperCase())}</span>`;
+}
+
+function renderMarketCard(market) {
+  if (!market.available) {
+    return `<article class="market-result-card is-insufficient">
+      <div class="market-result-head"><b>${esc(market.label)}</b><span class="tag warning">DATOS INSUFICIENTES</span></div>
+      <p>${esc(market.reason || "Datos insuficientes.")}</p>
+      <p class="market-no-recommendation">No evaluable: no es una recomendación ni se le puede asignar valor esperado.</p>
+    </article>`;
+  }
+
+  const rows = market.probabilities.map((selection, index) => {
+    const odds = Number(selection.userOdds);
+    const refund = Number.isFinite(selection.push) ? selection.push : 0;
+    const ev = marketEv(selection.probability, odds, refund);
+    const refundNote = refund > 0.0001
+      ? `<small class="market-push">devolución ${(refund * 100).toFixed(1)}%</small>`
+      : "";
+    return `<tr>
+      <td>${esc(selection.label)}</td>
+      <td>${(selection.probability * 100).toFixed(1)}%${refundNote}</td>
+      <td>${Number.isFinite(selection.fairOdds) ? selection.fairOdds.toFixed(2) : "—"}</td>
+      <td><input type="number" min="1.01" step="0.01" class="market-odds-input" data-market="${esc(market.id)}" data-index="${index}" value="${Number.isFinite(odds) && odds > 1 ? odds : ""}" placeholder="cuota"></td>
+      <td class="market-ev ${ev === null ? "" : ev > 0 ? "ev-positive" : "ev-negative"}">${ev === null ? "—" : `${(ev * 100).toFixed(1)}%`}</td>
+    </tr>`;
+  }).join("");
+
+  const sample = market.sample || {};
+  const coverage = Math.round((Number(sample.coverage) || 0) * 100);
+  const sampleMatches = Number.isFinite(Number(sample.matches))
+    ? Number(sample.matches)
+    : Number.isFinite(Number(sample.home)) || Number.isFinite(Number(sample.away))
+      ? `${Number(sample.home) || 0}+${Number(sample.away) || 0}`
+      : 0;
+  return `<article class="market-result-card">
+    <div class="market-result-head"><b>${esc(market.label)}</b>${confidenceBadge(market.confidence)}</div>
+    <table class="market-table">
+      <thead><tr><th>Selección</th><th>Prob.</th><th>Cuota justa</th><th>Tu cuota</th><th>EV</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p class="market-meta">Modelo: ${esc(market.model)} · Muestra: ${esc(String(sampleMatches))} partidos · Cobertura: ${coverage}% · ${esc(market.validation?.status || "NO_VALIDADO")}</p>
+  </article>`;
+}
+
+function renderMarketTabs() {
+  const container = $("#stat-markets-tabs");
+  if (!container) return;
+  container.innerHTML = MARKET_FAMILY_TABS.map(
+    (tab) => `<button type="button" role="tab" class="market-tab${tab.id === statMarketsFamily ? " is-active" : ""}" data-family="${tab.id}" aria-selected="${tab.id === statMarketsFamily}">${tab.label}</button>`
+  ).join("");
+}
+
+function renderMarketResults() {
+  const container = $("#stat-markets-results");
+  if (!container) return;
+
+  if (!statMarketsEvaluation) {
+    container.innerHTML = '<p class="historical-empty">Sin evaluación. Introduce dos equipos con históricos que incluyan estadísticas.</p>';
+    return;
+  }
+
+  const family = statMarketsEvaluation.families.find((entry) => entry.id === statMarketsFamily);
+  if (!family) {
+    container.innerHTML = '<p class="historical-empty">Familia no disponible.</p>';
+    return;
+  }
+
+  const header = `<div class="market-family-head">
+    <span>${esc(family.label)}</span>
+    <span class="market-family-summary">${family.summary.available} disponibles · ${family.summary.insufficient} con datos insuficientes</span>
+  </div>`;
+
+  container.innerHTML = `${header}
+    ${family.markets.map(renderMarketCard).join("")}
+    <div class="form-actions"><button type="button" class="secondary-btn" id="stat-markets-validate">Validar familia (walk-forward)</button></div>`;
+}
+
+$("#stat-markets-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const markets = window.AXIOM_MARKETS;
+  if (!markets?.evaluateMarkets) return;
+
+  const dataset = readHistoricalDataset();
+  if (dataset.length === 0) {
+    $("#stat-markets-status").textContent = "No hay históricos guardados en este dispositivo.";
+    return;
+  }
+
+  const homeTeamId = resolveTeamId($("#stat-markets-home")?.value, dataset);
+  const awayTeamId = resolveTeamId($("#stat-markets-away")?.value, dataset);
+  if (homeTeamId === null || awayTeamId === null) {
+    $("#stat-markets-status").textContent = "No se encontró alguno de los equipos en los históricos (usa el ID o el nombre exacto).";
+    return;
+  }
+
+  const referenceInput = $("#stat-markets-reference")?.value;
+  const referenceDate = referenceInput
+    ? new Date(`${referenceInput}T23:59:59.999Z`).toISOString()
+    : new Date().toISOString();
+  const leagueValue = Number($("#stat-markets-league")?.value);
+  const settlement = $("#stat-markets-settlement")?.value || "STANDARD";
+
+  try {
+    statMarketsEvaluation = markets.evaluateMarkets({
+      homeTeamId,
+      awayTeamId,
+      leagueId: Number.isFinite(leagueValue) && leagueValue > 0 ? leagueValue : null,
+      referenceDate,
+      dataset,
+      cardSettlement: settlement
+    });
+  } catch (error) {
+    statMarketsEvaluation = null;
+    $("#stat-markets-status").textContent = `No se pudo evaluar: ${error?.message || "error desconocido"}.`;
+    return;
+  }
+
+  const summary = statMarketsEvaluation.summary;
+  const settlementNote = statMarketsEvaluation.cardSettlement?.applied
+    ? ` Tarjetas: ${statMarketsEvaluation.cardSettlement.label}.`
+    : "";
+  $("#stat-markets-status").textContent = `Evaluación lista: ${summary.available} mercados con datos, ${summary.insufficient} con datos insuficientes.${settlementNote} Referencia: ${referenceDate.slice(0, 10)}.`;
+  renderMarketTabs();
+  renderMarketResults();
+});
+
+$("#stat-markets-tabs")?.addEventListener("click", (event) => {
+  const button = event.target.closest(".market-tab");
+  if (!button) return;
+  statMarketsFamily = button.dataset.family;
+  renderMarketTabs();
+  renderMarketResults();
+});
+
+$("#stat-markets-results")?.addEventListener("input", (event) => {
+  const input = event.target.closest(".market-odds-input");
+  if (!input || !statMarketsEvaluation) return;
+  const family = statMarketsEvaluation.families.find((entry) => entry.id === statMarketsFamily);
+  const market = family?.markets.find((entry) => entry.id === input.dataset.market);
+  const selection = market?.probabilities[Number(input.dataset.index)];
+  if (!selection) return;
+
+  const odds = Number(input.value);
+  selection.userOdds = Number.isFinite(odds) && odds > 1 ? odds : null;
+  const ev = marketEv(selection.probability, selection.userOdds, selection.push);
+  const cell = input.closest("tr")?.querySelector(".market-ev");
+  if (cell) {
+    cell.textContent = ev === null ? "—" : `${(ev * 100).toFixed(1)}%`;
+    cell.classList.toggle("ev-positive", ev !== null && ev > 0);
+    cell.classList.toggle("ev-negative", ev !== null && ev <= 0);
+  }
+});
+
+$("#stat-markets-results")?.addEventListener("click", (event) => {
+  if (!event.target.closest("#stat-markets-validate")) return;
+  const markets = window.AXIOM_MARKETS;
+  const output = $("#stat-markets-validation");
+  if (!output || !markets?.validateFamily) return;
+
+  const result = markets.validateFamily({
+    dataset: readHistoricalDataset(),
+    family: statMarketsFamily,
+    cardSettlement: $("#stat-markets-settlement")?.value || "STANDARD"
+  });
+  const metrics = [
+    `${result.evaluated ?? 0} predicciones fuera de muestra`,
+    Number.isFinite(result.brier) ? `Brier ${result.brier.toFixed(4)}` : "Brier N/D",
+    Number.isFinite(result.logLoss) ? `Log-Loss ${result.logLoss.toFixed(4)}` : "Log-Loss N/D",
+    Number.isFinite(result.ece) ? `ECE ${result.ece.toFixed(4)}` : "ECE N/D"
+  ];
+  output.innerHTML = `<p class="market-validation-status">${esc(result.status)}</p><ul class="historical-seasons">${metrics.map((item) => `<li>${esc(item)}</li>`).join("")}${result.reasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>`;
+});
+
+$("#historical-stats-preview-btn")?.addEventListener("click", async () => {
+  const file = $("#historical-stats-file")?.files?.[0];
+  const status = (message, tone = "") => setHistoricalImportStatus(message, tone);
+  if (!file) return status("Selecciona un archivo de estadísticas.", "error");
+  const sizeError = importSizeError(file);
+  if (sizeError) return status(sizeError, "error");
+  const importApi = window.AXIOM_IMPORT;
+  if (!importApi?.buildStatsPreview) return status("El módulo de estadísticas no está disponible.", "error");
+
+  try {
+    const content = await file.text();
+    pendingStatsPreview = await importApi.buildStatsPreview({
+      content,
+      fileName: file.name,
+      existingRecords: readHistoricalDataset()
+    });
+    const container = $("#historical-stats-preview");
+    if (container) {
+      container.hidden = false;
+      container.innerHTML = `<div class="historical-metrics">
+          <span><b>${pendingStatsPreview.applicable.length}</b> aplicables</span>
+          <span><b>${pendingStatsPreview.unmatched.length}</b> sin partido</span>
+          <span><b>${pendingStatsPreview.conflicts.length}</b> conflictos</span>
+          <span><b>${pendingStatsPreview.duplicates.length}</b> duplicados</span>
+        </div>
+        <p>${esc(pendingStatsPreview.blockers.join(" ") || "Listo para confirmar.")}</p>
+        ${pendingStatsPreview.unmatched.length ? `<p class="subtle tiny">Sin partido importado: ${idList(pendingStatsPreview.unmatched)}. Importa antes los históricos de esos fixtureId.</p>` : ""}
+        ${pendingStatsPreview.conflicts.length ? `<p class="subtle tiny">Ya tienen estadísticas distintas (no se sobrescriben): ${idList(pendingStatsPreview.conflicts)}.</p>` : ""}
+        ${pendingStatsPreview.duplicates.length ? `<p class="subtle tiny">Ya tienen las mismas estadísticas: ${idList(pendingStatsPreview.duplicates)}.</p>` : ""}`;
+    }
+    const confirm = $("#historical-stats-confirm-btn");
+    if (confirm) confirm.disabled = !pendingStatsPreview.ok;
+    status(
+      pendingStatsPreview.ok
+        ? `Estadísticas listas: ${pendingStatsPreview.applicable.length} partidos se enriquecerán.`
+        : `Estadísticas bloqueadas: ${pendingStatsPreview.blockers.join(" ")}`,
+      pendingStatsPreview.ok ? "ok" : "error"
+    );
+  } catch (error) {
+    pendingStatsPreview = null;
+    status(error?.message || "No se pudo leer el archivo de estadísticas.", "error");
+  }
+});
+
+$("#historical-stats-confirm-btn")?.addEventListener("click", async () => {
+  const importApi = window.AXIOM_IMPORT;
+  if (!pendingStatsPreview?.ok || !importApi?.applyStatsImport) return;
+  try {
+    const updated = importApi.applyStatsImport(pendingStatsPreview, readHistoricalDataset());
+    await initHistoricalStore();
+    if (datasetStore) await datasetStore.replaceAll(updated);
+    historicalCache = updated;
+    const applied = pendingStatsPreview.applicable.length;
+    pendingStatsPreview = null;
+    const container = $("#historical-stats-preview");
+    if (container) { container.hidden = true; container.innerHTML = ""; }
+    const confirm = $("#historical-stats-confirm-btn");
+    if (confirm) confirm.disabled = true;
+    await refreshHistoricalViews();
+    setHistoricalImportStatus(`Estadísticas importadas en ${applied} partidos. Ya puedes evaluar corners, tarjetas y tiros.`, "ok");
+  } catch (error) {
+    setHistoricalImportStatus(error?.message || "No se pudieron guardar las estadísticas.", "error");
+  }
+});
+
+window.addEventListener("axiom:history-ready", () => { refreshHistoricalViews(); });
+
+["axiom:engine-ready", "axiom:engine-failed", "axiom:engine-loading"].forEach((type) => {
+  window.addEventListener(type, () => {
+    const state = engineState();
+    renderEngineNotice(state);
+    if (type === "axiom:engine-ready") {
+      refreshDerivedPanels();
+      refreshHistoricalViews();
+      filterFixtures();
+    }
+  });
+});
+
+renderEngineNotice();
+
+// Si el arranque no llega ni a ejecutarse no habrá ningún evento: se avisa igual.
+setTimeout(() => {
+  const state = window.AXIOM_ENGINE_STATE;
+  if (!state) {
+    renderEngineNotice({
+      status: "failed",
+      attempts: 1,
+      slow: false,
+      version: 0,
+      finishedAt: new Date().toISOString(),
+      failures: [{ module: "./engine/bootstrap.js", label: "arranque", reason: "El arranque no llegó a ejecutarse" }]
+    });
+  } else if (state.status === "loading" && !state.slow) {
+    renderEngineNotice({ ...state, slow: true });
+  }
+}, 12000);
 refreshDerivedPanels();

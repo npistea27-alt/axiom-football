@@ -8,7 +8,7 @@ import {
   normalizeHistoricalRecord,
   queryTeamMatches
 } from "../engine/historical-store.js";
-import { makeMatch } from "./helpers/dataset.js";
+import { makeRealMatch as makeMatch } from "./helpers/dataset.js";
 
 const BEFORE = "2024-06-01T00:00:00.000Z";
 
