@@ -312,7 +312,11 @@
           <div id="historical-preview" class="historical-preview" hidden></div>
           <div id="historical-summary" class="historical-summary" aria-live="polite"></div>
           <div id="historical-integrity" class="historical-integrity" aria-live="polite"></div>
-          <div class="form-actions"><button class="secondary-btn" id="historical-backtest-btn" type="button">Calcular backtest local</button></div>
+          <div class="historical-backtest-block">
+            <h4>Diagnóstico interno de los históricos</h4>
+            <p>Calcula métricas con el motor del navegador para revisar los históricos importados. No aplica los bloques temporales del protocolo de validación <code>docs/BACKTEST_VALIDATION_PROTOCOL.md</code> y no puede cambiar el estado del modelo: el estado oficial es siempre <strong>NO VALIDADO</strong> hasta una revisión humana registrada.</p>
+            <div class="form-actions"><button class="secondary-btn" id="historical-backtest-btn" type="button">Calcular diagnóstico interno</button></div>
+          </div>
           <div id="historical-backtest" class="historical-backtest" aria-live="polite"></div>
           <div class="historical-stats-block">
             <h4>Estadísticas de partido (opcional)</h4>

@@ -268,3 +268,21 @@
   y sin tildes.
 - La build de pruebas incluye `data/*.json` y el botón «Cargar paquetes
   incluidos»; `probeBundledPackages()` lo oculta cuando no hay `data/_manifest.json`.
+
+## Estado del modelo (integridad de validación)
+
+- El estado oficial vive en `engine/model-validation.js` y es **NO_VALIDADO**.
+  Solo cambia si una huella de ejecución aparece en `APPROVED_PROTOCOL_RUNS`,
+  lista vacía que se edita a mano tras revisar el protocolo.
+- `evaluateModelValidationStatus()` es diagnóstico: puede devolver
+  `thresholdsMet: true` y `canRequestReview: true`, pero nunca
+  `isModelValidated: true`. Ignora cualquier `isModelValidated` que envíe el
+  llamante.
+- `engine/backtest.js` es el diagnóstico interno del navegador: devuelve
+  `source: "LEGACY_BACKTEST"` y `canChangeModelStatus: false`. Sus baselines de
+  Over 2.5 y BTTS salen de la frecuencia histórica de la liga (uniforme = 0.5),
+  nunca de las probabilidades del modelo.
+- `analyzeMatch()` deriva la validación de `protocolRunChecksum`, no de una
+  bandera del llamante: un resultado del backtest antiguo no aprueba valor.
+- La interfaz presenta ese cálculo como «diagnóstico interno» y muestra siempre
+  el estado oficial; el backtest walk-forward del protocolo es `npm run backtest`.
