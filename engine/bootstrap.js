@@ -32,7 +32,9 @@ export const ENGINE_MODULES = [
   { specifier: "./dixon-coles.js", label: "muestra mínima" },
   { specifier: "./dashboard-metrics.js", label: "métricas del panel" },
   { specifier: "./odds-comparison.js", label: "comparador de cuotas" },
-  { specifier: "./team-strength.js", label: "fuerza de equipos" }
+  { specifier: "./team-strength.js", label: "fuerza de equipos" },
+  { specifier: "./team-resolver.js", label: "resolución de equipos" },
+  { specifier: "./historical-browser.js", label: "navegador de históricos" }
 ];
 
 const MODULE_LABELS = new Map(ENGINE_MODULES.map((entry) => [entry.specifier, entry.label]));
@@ -107,6 +109,8 @@ function namespaces(loaded) {
   const dashboard = at("./dashboard-metrics.js");
   const odds = at("./odds-comparison.js");
   const strength = at("./team-strength.js");
+  const teams = at("./team-resolver.js");
+  const browser = at("./historical-browser.js");
 
   return {
     AXIOM_ANALYTICS: {
@@ -135,6 +139,22 @@ function namespaces(loaded) {
       summarizeProvenance: importer.summarizeProvenance,
       createBrowserDatasetStore: store.createBrowserDatasetStore
     },
+    AXIOM_TEAMS: {
+      matchQueryTokens: teams.matchQueryTokens,
+      normalizeTeamText: teams.normalizeTeamText,
+      resolveTeam: teams.resolveTeam,
+      teamIndex: teams.teamIndex,
+      tokenize: teams.tokenize
+    },
+    AXIOM_HISTORICAL_BROWSER: {
+      buildRows: browser.buildRows,
+      filterMatches: browser.filterMatches,
+      matchState: browser.matchState,
+      sortMatches: browser.sortMatches,
+      stateLabel: browser.stateLabel,
+      summarize: browser.summarize,
+      toRow: browser.toRow
+    },
     AXIOM_MARKETS: {
       DEFAULT_LINES: catalog.DEFAULT_LINES,
       MARKET_FAMILIES: catalog.MARKET_FAMILIES,
@@ -151,8 +171,10 @@ function namespaces(loaded) {
       MODEL_STATUS: report.MODEL_STATUS
     },
     AXIOM_REPORT_EXPORT: {
+      RETROSPECTIVE_LABEL: exportReport.RETROSPECTIVE_LABEL,
       reportScopeLabel: exportReport.reportScopeLabel,
-      reportToMarkdown: exportReport.reportToMarkdown
+      reportToMarkdown: exportReport.reportToMarkdown,
+      retrospectiveSummary: exportReport.retrospectiveSummary
     },
     AXIOM_REPORT_REQUEST: {
       kickoffPartsInZone: request.kickoffPartsInZone,

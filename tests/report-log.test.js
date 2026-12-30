@@ -72,3 +72,22 @@ test("el registro respeta el límite y resume familias", () => {
   assert.ok(summary.families.includes("RESULT"));
   assert.equal(summary.blocked, 0);
 });
+
+test("la foto de un informe histórico guarda la marca de retrospectivo", () => {
+  const snapshot = snapshotFromReport(buildReport(), {
+    competition: "LaLiga",
+    savedAt: NOW,
+    historical: { homeTeamName: "Ath Bilbao", awayTeamName: "Barcelona", homeGoals: 0, awayGoals: 3, date: "2025-05-25T12:00:00.000Z", kickoffPrecision: "date" }
+  });
+
+  assert.equal(snapshot.retrospective.label, "INFORME RETROSPECTIVO — PARTIDO FINALIZADO");
+  assert.equal(snapshot.retrospective.result, "Ath Bilbao 0–3 Barcelona");
+  assert.equal(snapshot.retrospective.day, "2025-05-25");
+  assert.equal(snapshot.retrospective.kickoffPrecision, "date");
+  assert.equal(snapshot.status, "NO_VALIDADO");
+});
+
+test("una foto normal no se marca como retrospectiva", () => {
+  const snapshot = snapshotFromReport(buildReport(), { competition: "Premier League", savedAt: NOW });
+  assert.equal(snapshot.retrospective, null);
+});

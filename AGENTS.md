@@ -213,3 +213,58 @@
 - El install usa `cache.add()` por entrada con `Promise.allSettled`: un recurso
   caído degrada el precache, no lo tumba.
 - El registro en `app.js` avisa por `console.warn` si falla; antes se silenciaba.
+
+## Registrar módulos del motor (trampa que cuesta una tarde)
+
+- `engine/bootstrap.js` **solo carga** los módulos listados en `ENGINE_MODULES`.
+  `at(specifier)` devuelve `loaded.get(specifier) ?? {}`, así que un módulo que
+  no está en la lista produce un espacio de nombres con las claves en
+  `undefined` en vez de un error visible: `window.AXIOM_TEAMS.resolveTeam` no es
+  una función y la interfaz cae en su respaldo silencioso.
+- Al añadir un módulo hay que tocar tres sitios: `ENGINE_MODULES`, el bloque de
+  `namespaces()` que lo expone y `CORE` de `sw.js` (para el modo offline).
+- Los respaldos de la interfaz deben avisar por consola la primera vez que se
+  usan; un respaldo mudo convierte un fallo de carga en un «no se encontró» que
+  parece un problema de datos.
+
+## Históricos reales
+
+- `scripts/collect-football-data.mjs` descarga football-data.co.uk y escribe en
+  `../axiom-data` (fuera del repo, `axiom-data/` está en `.gitignore`). Nunca
+  usa claves ni API-Football.
+- El resultado final sale solo de `FTHG`/`FTAG`; `HTHG`/`HTAG` van a
+  `homeGoalsHT`/`awayGoalsHT`. Un descanso mayor que el final se anula y se
+  registra como incidencia, nunca se corrige en silencio.
+- Los IDs de equipo son propios (`AXIOM_HASH`, 900000–999999) y viven en
+  `team-registry.json`; los de partido empiezan en 800000000 para no chocar con
+  los de API-Football.
+- Cobertura de la fuente: goles, descanso, corners, tarjetas, faltas, tiros,
+  tiros a puerta y fuera de juego. No hay mitades de corners/tarjetas ni
+  jugadores: esos mercados se abstienen con motivo.
+
+## Vista Partidos
+
+- `#view-partidos` abre con la lista de históricos importados
+  (`engine/historical-browser.js` + `renderHistoricalMatches()`), no con el
+  formulario. El formulario está al final y sigue siendo el único punto de
+  cálculo (`generateMatchReport`).
+- El calendario de próximos encuentros depende del Worker: si la consulta falla,
+  `#fixtures-diagnostic` muestra el error real, la URL configurada y un botón
+  para reintentar. Nunca se rellenan huecos con partidos inventados.
+- Un partido histórico se analiza con `openHistoricalReport()` (lo usan
+  `analyzeHistoricalMatch()` y `analyzeFixture()` cuando el partido es `LOCAL`):
+  rellena el formulario en UTC con el kickoff del partido, marca
+  `historicalContext` y el informe sale con la etiqueta
+  `RETROSPECTIVE_LABEL` (`engine/report-export.js`), también en la copia
+  Markdown y en la foto guardada.
+- El calendario de «Próximas 24 h» solo lista partidos del Worker: los
+  históricos nunca se pintan ahí. Si no hay calendario, la sección remite a
+  «Históricos importados».
+- `kickoffPrecision`: `"time"` solo cuando la fuente publica hora (API-Football).
+  Todo lo demás es `"date"` y la interfaz muestra «Hora no disponible en la
+  fuente»; el mediodía UTC es referencia de cálculo, nunca hora del partido.
+- La búsqueda de equipos (lista y calendario) usa `matchQueryTokens()` de
+  `engine/team-resolver.js`: alias (`utd`→`united`, `ath`→`athletic`), prefijos
+  y sin tildes.
+- La build de pruebas incluye `data/*.json` y el botón «Cargar paquetes
+  incluidos»; `probeBundledPackages()` lo oculta cuando no hay `data/_manifest.json`.

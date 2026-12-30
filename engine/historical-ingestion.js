@@ -43,8 +43,9 @@ export function createQuotaBudget(dailyLimit = 100, used = 0) {
 
 /**
  * Normaliza un fixture de API-Football v3 al esquema comun de AXIOM FOOTBALL.
- * Utiliza exclusivamente goles finales (`goals.home` / `goals.away`), nunca
- * `score.halftime`.
+ * Los goles finales salen exclusivamente de `goals.home` / `goals.away`; el
+ * marcador al descanso se guarda aparte (`homeGoalsHT` / `awayGoalsHT`) y solo
+ * lo usan los mercados de mitad.
  */
 export function normalizeApiFixture(item, { leagueId, season, fetchedAt = new Date().toISOString(), dataSource = "REAL" } = {}) {
   if (!item || typeof item !== "object") return null;
@@ -60,6 +61,10 @@ export function normalizeApiFixture(item, { leagueId, season, fetchedAt = new Da
     awayTeamName: item.teams?.away?.name ?? "",
     homeGoals: item.goals?.home ?? null,
     awayGoals: item.goals?.away ?? null,
+    homeGoalsHT: item.score?.halftime?.home ?? null,
+    awayGoalsHT: item.score?.halftime?.away ?? null,
+    // API-Football publica fecha y hora reales del kickoff.
+    kickoffPrecision: "time",
     dataSource,
     fetchedAt
   };

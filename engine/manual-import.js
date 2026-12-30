@@ -178,6 +178,9 @@ export function toCanonicalRecord(item, { importedAt, fileName = null, format = 
     awayTeamName: item.awayTeamName ?? "",
     homeGoals: normalizeNumber(item.homeGoals),
     awayGoals: normalizeNumber(item.awayGoals),
+    homeGoalsHT: normalizeNumber(item.homeGoalsHT ?? item.htHomeGoals ?? item.halftimeHomeGoals),
+    awayGoalsHT: normalizeNumber(item.awayGoalsHT ?? item.htAwayGoals ?? item.halftimeAwayGoals),
+    kickoffPrecision: item.kickoffPrecision === "time" || item.kickoffPrecision === "date" ? item.kickoffPrecision : null,
     dataSource: source,
     fetchedAt: item.fetchedAt ?? item.ingestionTimestamp ?? importedAt,
     provenance: {

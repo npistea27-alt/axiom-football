@@ -193,3 +193,15 @@ test("discoverLeagueSeasons consume una solicitud del ledger", async () => {
   assert.equal(result.seasons.length, 1);
   assert.equal(ledgerUsed(result.ledger), 1);
 });
+
+test("un partido de API-Football declara hora real del kickoff", async () => {
+  const { normalizeApiFixture } = await import("../engine/historical-ingestion.js");
+  const record = normalizeApiFixture({
+    fixture: { id: 99, date: "2025-08-16T18:30:00+00:00", status: { short: "FT" }, venue: {} },
+    league: { id: 140, season: 2025 },
+    teams: { home: { id: 1, name: "Ath Madrid" }, away: { id: 2, name: "Ath Bilbao" } },
+    goals: { home: 2, away: 1, halftime: { home: 1, away: 0 } },
+    score: { halftime: { home: 1, away: 0 } }
+  });
+  assert.equal(record.kickoffPrecision, "time", "la API sí publica hora");
+});

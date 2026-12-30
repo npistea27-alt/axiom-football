@@ -6,6 +6,9 @@
 
 const defaultLeagueLabel = (id) => `Liga ${id}`;
 
+/** Etiqueta única del informe de un partido ya jugado. No se traduce ni se abrevia. */
+export const RETROSPECTIVE_LABEL = "INFORME RETROSPECTIVO — PARTIDO FINALIZADO";
+
 /**
  * Etiqueta única de alcance: la usan la interfaz, el Markdown y el registro de
  * seguimiento. Nunca dice «todas» si la muestra es de una sola competición.
@@ -32,6 +35,30 @@ export function reportScopeLabel(report, { leagueLabel = defaultLeagueLabel } = 
   return seasonLabel ? `${competition} · ${seasonLabel}` : competition;
 }
 
+/**
+ * Resumen del partido histórico para cabeceras y exportaciones. Acepta tanto un
+ * registro canónico (`homeTeamName`, `homeGoals`) como un objeto ya resumido.
+ * Sin resultado final devuelve `result: null` en vez de inventarlo.
+ */
+export function retrospectiveSummary(historical) {
+  if (!historical) return null;
+  const home = String(historical.homeTeamName ?? historical.home?.name ?? "Local").trim();
+  const away = String(historical.awayTeamName ?? historical.away?.name ?? "Visitante").trim();
+  const homeGoals = Number.isFinite(historical.homeGoals) ? historical.homeGoals : null;
+  const awayGoals = Number.isFinite(historical.awayGoals) ? historical.awayGoals : null;
+  const day = String(historical.date ?? "").slice(0, 10);
+  return {
+    label: RETROSPECTIVE_LABEL,
+    home,
+    away,
+    homeGoals,
+    awayGoals,
+    result: homeGoals !== null && awayGoals !== null ? `${home} ${homeGoals}–${awayGoals} ${away}` : null,
+    day: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null,
+    kickoffPrecision: historical.kickoffPrecision === "time" ? "time" : "date"
+  };
+}
+
 function pct(value) {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 }
@@ -49,19 +76,37 @@ function teamLine(team) {
   return `| ${team.name} | ${played} | ${record} | ${goals} | ${leagues} |`;
 }
 
-export function reportToMarkdown(report, { generatedAt = new Date().toISOString(), competition = null } = {}) {
+export function reportToMarkdown(report, { generatedAt = new Date().toISOString(), competition = null, historical = null } = {}) {
   if (!report) return "";
   const lines = [];
   const trace = report.traceability ?? {};
   const records = trace.records ?? {};
   const manifest = trace.manifest;
+  const retro = retrospectiveSummary(historical);
 
   lines.push(`# AXIOM · ${report.teams.home.name} vs ${report.teams.away.name}`);
   lines.push("");
+
+  // La etiqueta va antes que cualquier otra línea: un informe de un partido ya
+  // jugado no puede circular como si fuera una predicción previa.
+  if (retro) {
+    lines.push(`> **${RETROSPECTIVE_LABEL}**`);
+    lines.push(">");
+    lines.push(`> Partido: ${retro.home} vs ${retro.away}${retro.day ? ` · ${retro.day}` : ""}`);
+    lines.push(`> Resultado real: ${retro.result ?? "no disponible en los históricos"}`);
+    lines.push(`> ${retro.kickoffPrecision === "time" ? "Hora del partido según la fuente" : "Hora no disponible en la fuente"}`);
+    lines.push(">");
+    lines.push("> Las probabilidades usan solo datos anteriores al kickoff. El resultado se muestra como comprobación, no como recomendación.");
+    lines.push("");
+  }
   lines.push(`- Generado: ${generatedAt}`);
   lines.push(`- Competición: ${competition ?? reportScopeLabel(report)}`);
   const reference = report.reference ?? {};
-  lines.push(`- Kickoff: ${reference.zoneLabel ? `${reference.zoneLabel} · ` : ""}${reference.utcLabel ?? report.referenceDate}`);
+  if (retro && retro.kickoffPrecision !== "time") {
+    lines.push(`- Kickoff: ${retro.day ?? String(report.referenceDate ?? "").slice(0, 10)} · hora no disponible en la fuente (referencia de cálculo ${reference.utcLabel ?? report.referenceDate})`);
+  } else {
+    lines.push(`- Kickoff: ${reference.zoneLabel ? `${reference.zoneLabel} · ` : ""}${reference.utcLabel ?? report.referenceDate}`);
+  }
   lines.push(`- Modelo: ${report.status ?? "NO_VALIDADO"} · Modo: ${trace.modeLabel ?? "sin etiqueta"}`);
   lines.push(`- Procedencia: ${report.provenance?.label ?? "no declarada"}`);
   lines.push(

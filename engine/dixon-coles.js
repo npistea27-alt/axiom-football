@@ -167,13 +167,16 @@ export function predictMatchDixonColes({
   }
 
   let homeWin = 0, draw = 0, awayWin = 0;
-  let over05 = 0, over15 = 0, over25 = 0, over35 = 0;
+  let over05 = 0, over15 = 0, over25 = 0, over35 = 0, over45 = 0;
   let bttsYes = 0;
   const exactScores = [];
+  const matrix = [];
 
   for (let i = 0; i <= maxGoals; i += 1) {
+    const row = [];
     for (let j = 0; j <= maxGoals; j += 1) {
       const prob = rawMatrix[i][j] / totalMass;
+      row.push(prob);
       if (i > j) homeWin += prob;
       else if (i === j) draw += prob;
       else awayWin += prob;
@@ -183,10 +186,12 @@ export function predictMatchDixonColes({
       if (total >= 2) over15 += prob;
       if (total >= 3) over25 += prob;
       if (total >= 4) over35 += prob;
+      if (total >= 5) over45 += prob;
       if (i >= 1 && j >= 1) bttsYes += prob;
 
       exactScores.push({ score: `${i}-${j}`, homeGoals: i, awayGoals: j, probability: Number(prob.toFixed(5)) });
     }
+    matrix.push(row);
   }
 
   exactScores.sort((a, b) => b.probability - a.probability);
@@ -203,6 +208,8 @@ export function predictMatchDixonColes({
     under25: 1 - over25,
     over35,
     under35: 1 - over35,
+    over45,
+    under45: 1 - over45,
     bttsYes,
     bttsNo: 1 - bttsYes
   };
@@ -228,6 +235,8 @@ export function predictMatchDixonColes({
     },
     expectedGoals: { home: Number(lambda.toFixed(4)), away: Number(mu.toFixed(4)) },
     probabilities,
+    matrix,
+    maxGoals,
     topExactScores: exactScores.slice(0, 5),
     quality: {
       sampleQuality,
@@ -238,4 +247,46 @@ export function predictMatchDixonColes({
     },
     recommendation: "SIN APUESTA"
   };
+}
+
+/**
+ * Agrega la matriz de marcadores. `win` y `push` reciben los goles de cada
+ * equipo; una celda que cumple `push` se contabiliza como devolución.
+ */
+export function aggregateMatrix(matrix, { win = null, push = null } = {}) {
+  let pWin = 0;
+  let pPush = 0;
+  for (let home = 0; home < matrix.length; home += 1) {
+    for (let away = 0; away < matrix[home].length; away += 1) {
+      const probability = matrix[home][away];
+      if (!probability) continue;
+      if (push && push(home, away)) pPush += probability;
+      else if (!win || win(home, away)) pWin += probability;
+    }
+  }
+  return { win: pWin, push: pPush, lose: Math.max(0, 1 - pWin - pPush) };
+}
+
+/** Hándicap aplicado al local (`line` se suma a los goles del local). */
+export function handicapFromMatrix(matrix, line) {
+  return aggregateMatrix(matrix, {
+    win: (home, away) => home - away + line > 0,
+    push: (home, away) => home - away + line === 0
+  });
+}
+
+/** Total de goles por encima de `line` (líneas .5 no devuelven). */
+export function totalFromMatrix(matrix, line) {
+  return aggregateMatrix(matrix, {
+    win: (home, away) => home + away > line,
+    push: (home, away) => home + away === line
+  });
+}
+
+/** Goles de un equipo por encima de `line`. */
+export function teamGoalsFromMatrix(matrix, side, line) {
+  return aggregateMatrix(matrix, {
+    win: (home, away) => (side === "home" ? home : away) > line,
+    push: (home, away) => (side === "home" ? home : away) === line
+  });
 }

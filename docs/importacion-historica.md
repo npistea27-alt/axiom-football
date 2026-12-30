@@ -158,3 +158,64 @@ El botón «Calcular backtest local» ejecuta el walk-forward sobre los históri
 reales importados y muestra Brier, Log-Loss, ECE y el estado del modelo. El
 estado seguirá siendo **MODELO NO VALIDADO** mientras no se cumplan todos los
 umbrales de `engine/model-validation.js`.
+
+## Descarga automática de históricos reales (football-data.co.uk)
+
+`scripts/collect-football-data.mjs` descarga los CSV públicos de resultados y
+estadísticas y los convierte en paquetes canónicos listos para importar. No usa
+API-Football ni ninguna clave.
+
+```bash
+# Plan sin red
+node scripts/collect-football-data.mjs --dry-run
+
+# Cinco ligas, dos temporadas (por defecto escribe en ../axiom-data)
+node scripts/collect-football-data.mjs --competitions E0,SP1,I1,D1,F1 --seasons 2425,2324
+
+# Reanudar sin volver a descargar lo ya generado
+node scripts/collect-football-data.mjs --competitions E0 --seasons 2425
+```
+
+Salida (fuera del repositorio, nunca en Git):
+
+- `raw/football-data/<DIV>-<TEMP>.csv`: descarga original, sin tocar.
+- `packages/football-data/<DIV>-<TEMP>.json`: paquete `{ records: [...] }` con
+  `checksums`, `coverage` e incidencias.
+- `team-registry.json`: IDs de equipo propios de AXIOM (`teamIdSource:
+  "AXIOM_HASH"`), estables entre ejecuciones.
+- `manifest.json`: resumen de paquetes y problemas.
+
+Reglas de integridad aplicadas al convertir:
+
+- El resultado final sale **solo** de `FTHG`/`FTAG`; `HTHG`/`HTAG` se guardan
+  aparte en `homeGoalsHT`/`awayGoalsHT`.
+- Un descanso mayor que el resultado final se anula y se registra como
+  `HALFTIME_INCONSISTENT` (no se corrige en silencio).
+- Filas sin resultado, con equipos repetidos, goles fuera de rango o duplicados
+  con marcador distinto se descartan y quedan en `problems`.
+- Tiros a puerta mayores que los tiros totales se anulan.
+
+Cobertura real de la fuente: goles, descanso, corners, tarjetas, faltas, tiros,
+tiros a puerta y fuera de juego. **No** trae estadísticas por mitades de
+corners/tarjetas ni datos de jugadores, así que esos mercados se abstienen con
+su motivo en vez de inventarse.
+
+## Hora del partido y precisión
+
+El CSV de football-data.co.uk solo publica el día. Por eso cada registro lleva
+`kickoffPrecision: "date"` y la fecha se guarda a mediodía UTC únicamente como
+referencia de cálculo. La interfaz muestra entonces «Hora no disponible en la
+fuente» en la tarjeta, en el aviso del informe y en el Markdown exportado.
+
+Los partidos que sí traen hora (API-Football) se marcan con
+`kickoffPrecision: "time"` y conservan su hora real. Nunca se convierte una
+fecha sin hora en una hora inventada.
+
+## Informes retrospectivos
+
+Todo informe de un partido ya jugado lleva la etiqueta
+`INFORME RETROSPECTIVO — PARTIDO FINALIZADO` (constante `RETROSPECTIVE_LABEL` en
+`engine/report-export.js`) con el resultado real y la aclaración de que las
+probabilidades usan solo datos anteriores al kickoff. La etiqueta viaja en la
+copia al portapapeles, en el `.md` descargado y en la foto del registro local
+(`snapshot.retrospective`). El estado del modelo sigue siendo **NO_VALIDADO**.

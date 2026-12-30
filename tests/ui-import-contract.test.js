@@ -183,7 +183,8 @@ test("el motor de informes delega la evaluación en el catálogo de mercados", (
 test("el informe ofrece copia con trazabilidad y el shell precarga el exportador", () => {
   assert.match(app, /data-report-action="copy"/, "el botón de copiar debe existir en el informe");
   assert.match(app, /AXIOM_REPORT_EXPORT/);
-  assert.match(app, /reportToMarkdown\(lastMatchReport\.report/);
+  assert.match(app, /reportToMarkdown\(reportWithSelection\(lastMatchReport\.report\)/, "la copia respeta los mercados seleccionados");
+  assert.match(app, /snapshotFromReport\(reportWithSelection\(lastMatchReport\.report\)/, "el guardado respeta los mercados seleccionados");
   assert.match(app, /navigator\.clipboard\.writeText/);
   assert.match(app, /axiom-informe-\$\{day\}\.md/, "si no hay portapapeles debe descargar el informe");
   assert.match(sw, /report-export\.js/, "el service worker debe precargar el exportador");
@@ -228,7 +229,7 @@ test("«Analizar partido» ejecuta el mismo motor que el formulario", () => {
   assert.match(app, /const report = generateMatchReport\(\);/, "el botón usa el generador del formulario");
   assert.doesNotMatch(app, /renderSelectedMatchAnalysis/, "no queda un segundo motor paralelo");
   assert.doesNotMatch(app, /analytics\.analyzeMatch\(\{\s*fixtureId/, "el botón no analiza por su cuenta");
-  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);\s*generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
+  assert.match(app, /\$\("#match-report-form"\)\?\.addEventListener\("submit", \(event\) => \{\s*event\.preventDefault\(\);[\s\S]{0,160}?generateMatchReport\(\);/, "el formulario y el botón comparten entrada");
 });
 
 test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
@@ -240,22 +241,53 @@ test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
   assert.match(sw, /\.\/engine\/report-request\.js/, "el módulo nuevo entra en el shell precargado");
 });
 
-test("sin calendario conectado el botón sigue disponible con datos locales", () => {
-  assert.match(app, /function localFixtures\(\)/, "existe la fuente local de partidos");
-  assert.match(app, /localFixtureCandidates\(readHistoricalDataset\(\)\)/, "sale de los históricos importados");
-  assert.match(app, /renderFixtureCards\(container, local, \{/, "se pintan tarjetas analizables sin Worker");
-  assert.match(app, /No es el calendario oficial/, "la interfaz no hace pasar un histórico por calendario");
+test("el calendario nunca presenta históricos como próximos encuentros", () => {
+  assert.doesNotMatch(app, /renderFixtureCards\(container, local, \{/, "no se pintan históricos en «Próximas 24 h»");
+  assert.doesNotMatch(app, /Histórico · \$\{formatBogotaKickoff/, "ninguna tarjeta del calendario se etiqueta como histórico");
+  assert.doesNotMatch(app, /Calendario sin datos: analiza desde tus históricos/, "el respaldo histórico desaparece del calendario");
+  assert.match(app, /Los partidos analizables ahora mismo son los de «Históricos importados»/, "la sección remite a los históricos");
+  assert.match(app, /data-scroll-historical/, "hay un atajo a la lista de históricos");
   assert.match(app, /renderFixturesList\(allFixtures\);/, "las tarjetas se refrescan al importar históricos");
-  assert.match(app, /renderFixturesList\(allFixtures\);\s*return;/, "un calendario con error no deja la lista estática");
-  assert.match(app, /fixture\.origin === "LOCAL"/, "las tarjetas locales se marcan como históricas");
-  assert.match(css, /\.fixtures-local-banner/, "el aviso tiene estilo propio");
+  assert.match(app, /function localFixtures\(\)/, "el catálogo local sigue disponible para el análisis directo");
+  assert.match(app, /function openHistoricalReport\(record\)/, "existe una única ruta de informe retrospectivo");
 });
 
-test("un partido ya jugado no reutiliza su propia fecha como kickoff", () => {
-  assert.match(app, /const isFuture = Number\.isFinite\(fixtureMs\) && fixtureMs > Date\.now\(\);/, "se distingue futuro de histórico");
-  assert.match(app, /isFuture \? fixture\.date : new Date\(\)\.toISOString\(\)/, "un histórico usa la fecha de hoy");
-  assert.match(app, /if \(isFuture\) setValue\("#report-time", parts\.time\);/, "un histórico no cambia la hora elegida");
-  assert.match(app, /no el del partido antiguo/, "la interfaz lo explica al usuario");
+test("un partido ya jugado siempre genera un informe retrospectivo", () => {
+  assert.match(app, /if \(fixture\.origin === "LOCAL"\) \{\s*const report = openHistoricalReport\(/, "el calendario histórico delega en la ruta retrospectiva");
+  assert.match(app, /historicalContext = \{ record \};/, "el informe queda marcado como histórico");
+  assert.match(app, /if \(time\) time\.value = clock;/, "el kickoff es el del partido, no el de hoy");
+  assert.match(app, /if \(zone\) zone\.value = "UTC";/, "la referencia se fija en UTC");
+  assert.doesNotMatch(app, /no el del partido antiguo/, "ya no se analiza con la fecha de hoy");
+  assert.match(app, /const isFuture = Number\.isFinite\(fixtureMs\) && fixtureMs > Date\.now\(\);/, "los próximos siguen distinguiéndose de los jugados");
+});
+
+test("el informe exportado y el guardado llevan la etiqueta retrospectiva", () => {
+  assert.match(app, /exportApi\.reportToMarkdown\(reportWithSelection\(lastMatchReport\.report\), \{\s*competition: lastMatchReport\.competition,\s*historical: historicalContext\?\.record/, "la copia incluye el partido histórico");
+  assert.match(app, /logApi\.snapshotFromReport\(reportWithSelection\(lastMatchReport\.report\), \{\s*competition: lastMatchReport\.competition,\s*historical: historicalContext\?\.record/, "el guardado incluye el partido histórico");
+  assert.match(app, /entry\.retrospective \?/, "el registro marca las fotos retrospectivas");
+  assert.match(app, /RETROSPECTIVE_LABEL|retrospectiveSummary/, "la etiqueta viene del módulo de exportación");
+});
+
+test("una fecha sin hora no se presenta como hora real", () => {
+  assert.match(app, /function historicalKickoffLabel\(record\)/, "hay una etiqueta de kickoff para históricos");
+  assert.match(app, /Hora no disponible en la fuente/, "el usuario ve que la fuente no da hora");
+  assert.match(app, /if \(record\?\.kickoffPrecision === "time"\) return formatBogotaKickoff/, "solo se pinta la hora cuando la fuente la publica");
+  assert.match(app, /esc\(historicalKickoffLabel\(row\)\)/, "las tarjetas usan esa etiqueta");
+});
+
+test("si el motor no carga, el resolutor de equipos se recupera solo", () => {
+  assert.match(app, /function recoverTeamResolver\(\)/, "existe la recuperación del resolutor");
+  assert.match(app, /import\("\.\/engine\/team-resolver\.js"\)/, "se importa el módulo directamente");
+  assert.match(app, /if \(resolver && typeof resolver\.resolveTeam === "function"\) return resolver\.resolveTeam/, "se usa el resolutor cuando está");
+  assert.match(app, /recoverTeamResolver\(\);\s*return \{ id: null, candidates: \[\], suggestions: \[\], reason: "engine-missing" \}/, "sin resolutor se informa del motor, no de un equipo inexistente");
+  assert.match(app, /reason === "engine-missing"/, "el mensaje explica qué hacer");
+});
+
+test("el contexto histórico no se queda activo si el envío falla", () => {
+  assert.match(app, /pendingHistoricalAnalyze = true;[\s\S]{0,120}?try \{[\s\S]{0,80}?requestSubmit\(\);[\s\S]{0,120}?\} finally \{[\s\S]{0,220}?pendingHistoricalAnalyze = false;/, "el flag se limpia en finally");
+  assert.doesNotMatch(app, /pendingHistoricalAnalyze = false;\s*generateMatchReport\(\);/, "el manejador de envío ya no depende de limpiar el flag");
+  assert.match(app, /function historicalContextMatchesForm\(\)/, "el contexto caduca si el formulario cambia");
+  assert.match(app, /if \(!pendingHistoricalAnalyze && !historicalContextMatchesForm\(\)\) historicalContext = null;/, "un reintento del mismo partido conserva la marca");
 });
 
 test("la caché en memoria se sincroniza tras importar, borrar y enriquecer", () => {
@@ -270,4 +302,30 @@ test("la caché en memoria se sincroniza tras importar, borrar y enriquecer", ()
   assert.match(source, afterReplaceAll, "la importación debe refrescar la caché en memoria");
   assert.match(source, afterClear, "borrar históricos debe vaciar también la caché");
   assert.match(source, afterStats, "enriquecer estadísticas debe refrescar la caché");
+});
+
+test("la lista de partidos históricos ofrece filtros y un botón Analizar", () => {
+  assert.match(html, /id="historical-matches-panel"/, "la vista Partidos publica el panel de históricos");
+  assert.match(html, /id="historical-matches-list"/, "existe el contenedor de la lista");
+  for (const id of ["hist-filter-query", "hist-filter-competition", "hist-filter-season", "hist-filter-date", "hist-filter-state"]) {
+    assert.match(html, new RegExp(`id="${id}"`), `el filtro ${id} está en el marcado`);
+  }
+  assert.match(app, /function renderHistoricalMatches\(\)/, "existe el renderizador de la lista");
+  assert.match(app, /data-analyze-historical="\$\{esc\(String\(row\.fixtureId\)\)\}"/, "cada partido publica su botón Analizar");
+  assert.match(app, /function analyzeHistoricalMatch\(fixtureId\)/, "el botón abre el informe retrospectivo");
+  assert.match(app, /historicalContext = \{ record \};/, "el informe se marca como histórico");
+  assert.match(app, /renderHistoricalMatches\(\);\n\}/, "la lista se refresca tras importar o borrar");
+});
+
+test("el navegador de históricos está registrado y precargado", () => {
+  assert.match(bootstrap, /\.\/historical-browser\.js/, "el módulo entra en ENGINE_MODULES");
+  assert.match(bootstrap, /AXIOM_HISTORICAL_BROWSER: \{[\s\S]*?buildRows: browser\.buildRows/, "el espacio AXIOM_HISTORICAL_BROWSER se publica");
+  assert.match(sw, /\.\/engine\/historical-browser\.js/, "el service worker precarga el módulo");
+});
+
+test("la vista Partidos explica por qué no hay calendario", () => {
+  assert.match(html, /id="fixtures-diagnostic"/, "hay un contenedor de diagnóstico");
+  assert.match(app, /function renderFixturesDiagnostic\(\)/, "se pinta el estado real de la conexión");
+  assert.match(app, /No se muestran encuentros inventados/, "el mensaje no promete datos que no existen");
+  assert.match(app, /data-retry-fixtures/, "el diagnóstico permite reintentar");
 });

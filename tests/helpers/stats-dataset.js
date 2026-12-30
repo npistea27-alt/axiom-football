@@ -75,6 +75,9 @@ export function buildStatsDataset({
   dispersion = 6
 } = {}) {
   const random = mulberry32(seed);
+  // Flujo aparte para el marcador al descanso: así los valores de siempre no
+  // cambian cuando se añade este dato.
+  const halftimeRandom = mulberry32(seed ^ 0x9e3779b9);
   const records = [];
   const baseMs = new Date(startDate).getTime();
 
@@ -157,6 +160,11 @@ export function buildStatsDataset({
       }
     }
 
+    const homeGoalsValue = poissonSample(random, 1.5);
+    const awayGoalsValue = poissonSample(random, 1.1);
+    const homeGoalsHT = Math.min(homeGoalsValue, poissonSample(halftimeRandom, 0.6));
+    const awayGoalsHT = Math.min(awayGoalsValue, poissonSample(halftimeRandom, 0.45));
+
     records.push({
       fixtureId: 5000 + index,
       leagueId: 39,
@@ -166,8 +174,10 @@ export function buildStatsDataset({
       awayTeamId,
       homeTeamName: `Equipo ${homeTeamId}`,
       awayTeamName: `Equipo ${awayTeamId}`,
-      homeGoals: poissonSample(random, 1.5),
-      awayGoals: poissonSample(random, 1.1),
+      homeGoals: homeGoalsValue,
+      awayGoals: awayGoalsValue,
+      homeGoalsHT,
+      awayGoalsHT,
       status: "FT",
       dataSource,
       fetchedAt: date,

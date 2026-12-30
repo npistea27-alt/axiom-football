@@ -93,3 +93,50 @@ test("avisa cuando la forma mezcla competiciones", async () => {
   assert.match(markdown, /Ligas de la muestra/);
   assert.match(markdown, /\| 39, 140 \|/);
 });
+
+const HISTORICAL = {
+  homeTeamName: "Ath Bilbao",
+  awayTeamName: "Barcelona",
+  homeGoals: 0,
+  awayGoals: 3,
+  date: "2025-05-25T12:00:00.000Z",
+  kickoffPrecision: "date"
+};
+
+test("el informe de un partido jugado se marca como retrospectivo y trae el resultado", async () => {
+  const report = await buildReport();
+  const markdown = reportToMarkdown(report, { generatedAt: NOW, competition: "LaLiga", historical: HISTORICAL });
+
+  assert.match(markdown, /INFORME RETROSPECTIVO — PARTIDO FINALIZADO/, "la etiqueta es explícita");
+  assert.match(markdown, /> Resultado real: Ath Bilbao 0–3 Barcelona/, "incluye el marcador real");
+  assert.match(markdown, /> Partido: Ath Bilbao vs Barcelona · 2025-05-25/, "incluye fecha del partido");
+  assert.match(markdown, /Hora no disponible en la fuente/, "no inventa la hora");
+  assert.match(markdown, /referencia de cálculo/, "explica qué hora se usó para cortar datos");
+  assert.match(markdown, /Modelo: NO_VALIDADO/, "el modelo sigue sin validar");
+  assert.match(markdown, /no como recomendación/);
+  assert.ok(markdown.indexOf("INFORME RETROSPECTIVO") < markdown.indexOf("## Muestra"), "la etiqueta va antes que los mercados");
+});
+
+test("un informe normal no lleva la etiqueta retrospectiva", async () => {
+  const report = await buildReport();
+  const markdown = reportToMarkdown(report, { generatedAt: NOW });
+  assert.doesNotMatch(markdown, /INFORME RETROSPECTIVO/);
+  assert.match(markdown, /- Kickoff: /);
+});
+
+test("la etiqueta retrospectiva sobrevive aunque el informe no tenga muestra utilizable", async () => {
+  const report = await buildReport({ dataSource: "SYNTHETIC_TEST_FIXTURE" });
+  const markdown = reportToMarkdown(report, { generatedAt: NOW, historical: HISTORICAL });
+  assert.match(markdown, /INFORME RETROSPECTIVO — PARTIDO FINALIZADO/, "la marca no depende de que haya datos");
+  assert.match(markdown, /0 usados/, "el informe degradado sigue diciendo la verdad");
+  assert.match(markdown, /Modelo: NO_VALIDADO/);
+});
+
+test("retrospectiveSummary no inventa un resultado que no existe", async () => {
+  const { retrospectiveSummary } = await import("../engine/report-export.js");
+  const summary = retrospectiveSummary({ homeTeamName: "A", awayTeamName: "B", homeGoals: null, awayGoals: null, date: "2025-01-01" });
+  assert.equal(summary.result, null);
+  assert.equal(summary.day, "2025-01-01");
+  assert.equal(summary.kickoffPrecision, "date");
+  assert.equal(retrospectiveSummary(null), null);
+});
