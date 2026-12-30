@@ -1,0 +1,26 @@
+{
+  "version": "1.0.0",
+  "datasetDir": "../axiom-data/packages/football-data",
+  "outputDir": "artifacts/backtest",
+  "evaluation": {
+    "from": "2024-08-01",
+    "to": "2025-07-01",
+    "blockDays": 28
+  },
+  "scope": {
+    "season": "match"
+  },
+  "cardSettlement": "STANDARD",
+  "formSize": 5,
+  "baselines": {
+    "minObservations": 20
+  },
+  "bootstrap": {
+    "iterations": 2000,
+    "seed": 20261230,
+    "confidence": 0.95
+  },
+  "criteria": {
+    "minObservations": 200
+  }
+}
