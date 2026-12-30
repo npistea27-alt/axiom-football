@@ -1,7 +1,10 @@
 {
+  "id": "./",
   "name": "AXIOM FOOTBALL",
   "short_name": "AXIOM",
   "description": "Intelligence behind football.",
+  "lang": "es",
+  "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

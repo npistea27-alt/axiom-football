@@ -1,4 +1,4 @@
-const CACHE = "axiom-football-shell-v27";
+const CACHE = "axiom-football-shell-v28";
 const CORE = [
   "./",
   "./index.html",
@@ -72,7 +72,14 @@ async function networkFirst(request) {
     return response;
   } catch {
     const cached = await cache.match(request);
-    return cached || cache.match("./index.html");
+    if (cached) return cached;
+    // Solo una navegación puede caer al shell: devolver HTML como JS o CSS
+    // convierte un fallo de red en un error de sintaxis del motor.
+    if (request.mode === "navigate") {
+      const shell = await cache.match("./index.html");
+      if (shell) return shell;
+    }
+    return Response.error();
   }
 }
 
