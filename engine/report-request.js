@@ -70,6 +70,11 @@ export function localFixtureCandidates(records, { limit = 6 } = {}) {
         status: "FT",
         date: new Date(instant).toISOString(),
         historyDate: new Date(instant).toISOString(),
+        kickoffPrecision: record?.kickoffPrecision === "time" ? "time" : "date",
+        goals: {
+          home: Number.isFinite(record?.homeGoals) ? record.homeGoals : null,
+          away: Number.isFinite(record?.awayGoals) ? record.awayGoals : null
+        },
         home: { id: Number(homeTeamId), name: record?.homeTeamName || `Equipo ${homeTeamId}` },
         away: { id: Number(awayTeamId), name: record?.awayTeamName || `Equipo ${awayTeamId}` }
       }
@@ -113,6 +118,13 @@ export function reportRequestProblems({ datasetSize = 0, home = {}, away = {}, k
       problems.push({
         field,
         message: `El ID ${resolution.id} del ${label} no aparece en tus históricos: revisa el número o importa sus partidos.`
+      });
+      return;
+    }
+    if (reason === "engine-missing") {
+      problems.push({
+        field,
+        message: `El motor de análisis no está cargado: recarga la página para buscar el ${label} por nombre.`
       });
       return;
     }

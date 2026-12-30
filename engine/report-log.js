@@ -4,6 +4,8 @@
  * No liquida ni calcula ROI: eso exige resultados verificados.
  */
 
+import { retrospectiveSummary } from "./report-export.js";
+
 export const REPORT_LOG_LIMIT = 100;
 
 function selectionSummary(selection) {
@@ -15,7 +17,7 @@ function selectionSummary(selection) {
   };
 }
 
-export function snapshotFromReport(report, { competition = null, savedAt = new Date().toISOString() } = {}) {
+export function snapshotFromReport(report, { competition = null, savedAt = new Date().toISOString(), historical = null } = {}) {
   if (!report) return null;
   const families = Array.isArray(report.families) ? report.families : [];
   const markets = [];
@@ -37,6 +39,9 @@ export function snapshotFromReport(report, { competition = null, savedAt = new D
   return {
     id: `${report.teams.home.id ?? "?"}-${report.teams.away.id ?? "?"}-${report.referenceDate}`,
     savedAt,
+    // La foto guardada conserva la marca de retrospectivo: dentro de un mes no
+    // habrá forma de saberlo si no viaja con los datos.
+    retrospective: retrospectiveSummary(historical),
     competition,
     leagueId: report.leagueId,
     kickoff: report.referenceDate,

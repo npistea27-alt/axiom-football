@@ -140,9 +140,11 @@ function namespaces(loaded) {
       createBrowserDatasetStore: store.createBrowserDatasetStore
     },
     AXIOM_TEAMS: {
+      matchQueryTokens: teams.matchQueryTokens,
       normalizeTeamText: teams.normalizeTeamText,
       resolveTeam: teams.resolveTeam,
-      teamIndex: teams.teamIndex
+      teamIndex: teams.teamIndex,
+      tokenize: teams.tokenize
     },
     AXIOM_HISTORICAL_BROWSER: {
       buildRows: browser.buildRows,
@@ -169,8 +171,10 @@ function namespaces(loaded) {
       MODEL_STATUS: report.MODEL_STATUS
     },
     AXIOM_REPORT_EXPORT: {
+      RETROSPECTIVE_LABEL: exportReport.RETROSPECTIVE_LABEL,
       reportScopeLabel: exportReport.reportScopeLabel,
-      reportToMarkdown: exportReport.reportToMarkdown
+      reportToMarkdown: exportReport.reportToMarkdown,
+      retrospectiveSummary: exportReport.retrospectiveSummary
     },
     AXIOM_REPORT_REQUEST: {
       kickoffPartsInZone: request.kickoffPartsInZone,

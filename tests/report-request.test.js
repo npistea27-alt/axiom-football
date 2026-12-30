@@ -138,3 +138,16 @@ test("una petición completa no tiene problemas", () => {
   assert.deepEqual(problems, []);
   assert.equal(summarizeReportProblems(problems), "");
 });
+
+test("sin motor de análisis el problema lo dice, no culpa al equipo", async () => {
+  const { reportRequestProblems } = await import("../engine/report-request.js");
+  const problems = reportRequestProblems({
+    datasetSize: 10,
+    home: { id: null, candidates: [], suggestions: [], reason: "engine-missing" },
+    away: { id: null, candidates: [], suggestions: [], reason: "engine-missing" },
+    kickoff: "2025-01-01T12:00:00.000Z"
+  });
+  assert.deepEqual(problems.map((problem) => problem.field), ["home", "away"]);
+  assert.match(problems[0].message, /motor de análisis no está cargado/);
+  assert.doesNotMatch(problems[0].message, /No se encontró el equipo/);
+});

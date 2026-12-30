@@ -1,3 +1,5 @@
+import { matchQueryTokens, tokenize } from "./team-resolver.js";
+
 const FINISHED = new Set(["FT", "AET", "PEN"]);
 const LIVE = new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE"]);
 const SCHEDULED = new Set(["NS", "TBD"]);
@@ -11,13 +13,6 @@ const STATE_LABELS = {
 
 function text(value) {
   return String(value ?? "").trim();
-}
-
-function normalize(value) {
-  return text(value)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
 }
 
 function hasResult(record) {
@@ -49,17 +44,18 @@ export function dayOf(record) {
   return /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : "";
 }
 
-function matchesQuery(record, query, leagueLabel) {
-  if (!query) return true;
-  // La consulta completa debe caber en un solo campo: buscar «real madrid» no
-  // puede conformarse con «Real Betis» + «Atlético Madrid» del mismo partido.
+function matchesQuery(record, tokens, leagueLabel) {
+  if (!tokens || tokens.length === 0) return true;
+  // Todas las palabras tienen que encajar en un solo campo: buscar «real
+  // madrid» no puede conformarse con «Real Betis» + «Atlético Madrid».
+  // El criterio es el mismo que usa el formulario (alias, prefijos, sin tildes).
   const fields = [
     record.homeTeamName,
     record.awayTeamName,
     leagueLabel(record.leagueId),
     String(record.season ?? "")
-  ].map(normalize);
-  return fields.some((field) => field.includes(query));
+  ];
+  return fields.some((field) => matchQueryTokens(field, tokens));
 }
 
 /**
@@ -69,7 +65,7 @@ function matchesQuery(record, query, leagueLabel) {
  */
 export function filterMatches(records, filters = {}) {
   const { query = "", leagueId = "", season = "", date = "", state = "" } = filters;
-  const normalizedQuery = normalize(query);
+  const queryTokens = tokenize(query);
   const leagueLabel = typeof filters.leagueLabel === "function" ? filters.leagueLabel : (id) => `Liga ${id}`;
   return (Array.isArray(records) ? records : [])
     .filter(isRealRecord)
@@ -77,7 +73,7 @@ export function filterMatches(records, filters = {}) {
     .filter((record) => (season === "" ? true : String(record.season) === String(season)))
     .filter((record) => (date === "" ? true : dayOf(record) === String(date)))
     .filter((record) => (state === "" ? true : matchState(record) === String(state)))
-    .filter((record) => matchesQuery(record, normalizedQuery, leagueLabel));
+    .filter((record) => matchesQuery(record, queryTokens, leagueLabel));
 }
 
 export function sortMatches(records, direction = "desc") {
@@ -138,6 +134,8 @@ export function toRow(record, leagueLabel = (id) => `Liga ${id}`) {
     homeGoals: record.homeGoals,
     awayGoals: record.awayGoals,
     score: scoreLabel(record),
+    // «date» = la fuente solo publica el día; nunca se muestra hora inventada.
+    kickoffPrecision: record.kickoffPrecision === "time" ? "time" : "date",
     analyzable: hasResult(record),
     state,
     stateLabel: stateLabel(state),

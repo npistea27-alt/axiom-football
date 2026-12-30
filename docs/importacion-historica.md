@@ -199,3 +199,23 @@ Cobertura real de la fuente: goles, descanso, corners, tarjetas, faltas, tiros,
 tiros a puerta y fuera de juego. **No** trae estadísticas por mitades de
 corners/tarjetas ni datos de jugadores, así que esos mercados se abstienen con
 su motivo en vez de inventarse.
+
+## Hora del partido y precisión
+
+El CSV de football-data.co.uk solo publica el día. Por eso cada registro lleva
+`kickoffPrecision: "date"` y la fecha se guarda a mediodía UTC únicamente como
+referencia de cálculo. La interfaz muestra entonces «Hora no disponible en la
+fuente» en la tarjeta, en el aviso del informe y en el Markdown exportado.
+
+Los partidos que sí traen hora (API-Football) se marcan con
+`kickoffPrecision: "time"` y conservan su hora real. Nunca se convierte una
+fecha sin hora en una hora inventada.
+
+## Informes retrospectivos
+
+Todo informe de un partido ya jugado lleva la etiqueta
+`INFORME RETROSPECTIVO — PARTIDO FINALIZADO` (constante `RETROSPECTIVE_LABEL` en
+`engine/report-export.js`) con el resultado real y la aclaración de que las
+probabilidades usan solo datos anteriores al kickoff. La etiqueta viaja en la
+copia al portapapeles, en el `.md` descargado y en la foto del registro local
+(`snapshot.retrospective`). El estado del modelo sigue siendo **NO_VALIDADO**.

@@ -61,6 +61,7 @@ const TOKEN_ALIASES = Object.freeze({
   nott: "nottingham",
   st: "saint",
   ath: "athletic",
+  atletico: "athletic",
   int: "internazionale"
 });
 
@@ -78,6 +79,24 @@ function tokensMatch(nameTokens, queryTokens) {
         (nameToken.length >= 2 && queryToken.startsWith(nameToken))
     )
   );
+}
+
+/** Palabras normalizadas de un texto. */
+export function tokenize(value) {
+  return normalizeTeamText(value).split(" ").filter(Boolean);
+}
+
+/**
+ * ¿Todas las palabras de la consulta encajan en el texto? Se usa para buscar
+ * en la lista de partidos con el mismo criterio que el resolutor: alias,
+ * prefijos («man» ↔ «manchester») y sin tildes.
+ */
+export function matchQueryTokens(text, query) {
+  const queryTokens = Array.isArray(query) ? query : tokenize(query);
+  if (queryTokens.length === 0) return true;
+  const nameTokens = Array.isArray(text) ? text : tokenize(text);
+  if (nameTokens.length === 0) return false;
+  return tokensMatch(nameTokens, queryTokens);
 }
 
 function closestTeams(teams, query, limit) {

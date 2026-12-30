@@ -251,8 +251,20 @@
 - El calendario de próximos encuentros depende del Worker: si la consulta falla,
   `#fixtures-diagnostic` muestra el error real, la URL configurada y un botón
   para reintentar. Nunca se rellenan huecos con partidos inventados.
-- Un partido histórico se analiza con `analyzeHistoricalMatch()`: rellena el
-  formulario en UTC, marca `historicalContext` y el informe sale con el aviso
-  «Informe retrospectivo · partido histórico».
+- Un partido histórico se analiza con `openHistoricalReport()` (lo usan
+  `analyzeHistoricalMatch()` y `analyzeFixture()` cuando el partido es `LOCAL`):
+  rellena el formulario en UTC con el kickoff del partido, marca
+  `historicalContext` y el informe sale con la etiqueta
+  `RETROSPECTIVE_LABEL` (`engine/report-export.js`), también en la copia
+  Markdown y en la foto guardada.
+- El calendario de «Próximas 24 h» solo lista partidos del Worker: los
+  históricos nunca se pintan ahí. Si no hay calendario, la sección remite a
+  «Históricos importados».
+- `kickoffPrecision`: `"time"` solo cuando la fuente publica hora (API-Football).
+  Todo lo demás es `"date"` y la interfaz muestra «Hora no disponible en la
+  fuente»; el mediodía UTC es referencia de cálculo, nunca hora del partido.
+- La búsqueda de equipos (lista y calendario) usa `matchQueryTokens()` de
+  `engine/team-resolver.js`: alias (`utd`→`united`, `ath`→`athletic`), prefijos
+  y sin tildes.
 - La build de pruebas incluye `data/*.json` y el botón «Cargar paquetes
   incluidos»; `probeBundledPackages()` lo oculta cuando no hay `data/_manifest.json`.

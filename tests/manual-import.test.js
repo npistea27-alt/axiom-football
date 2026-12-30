@@ -260,3 +260,25 @@ test("genera manifiestos por liga y temporada con checksum", async () => {
   assert.match(premier.checksum, /^sha256:/);
   assert.equal(premier.sources[0], "REAL");
 });
+
+test("la importación manual conserva la precisión horaria declarada", () => {
+  const base = {
+    leagueId: 39,
+    season: 2024,
+    homeTeamId: 1,
+    homeTeamName: "Man United",
+    awayTeamId: 2,
+    awayTeamName: "Fulham",
+    homeGoals: 1,
+    awayGoals: 0,
+    status: "FT",
+    dataSource: "REAL"
+  };
+  const withPrecision = (id, kickoffPrecision) =>
+    toCanonicalRecord({ ...base, fixtureId: id, date: "2024-08-16T18:30:00.000Z", kickoffPrecision }, { importedAt: "2025-01-01T00:00:00.000Z" });
+
+  assert.equal(withPrecision(1, "time").kickoffPrecision, "time", "la API con hora real se conserva");
+  assert.equal(withPrecision(2, "date").kickoffPrecision, "date", "solo fecha se declara como tal");
+  assert.equal(withPrecision(3, undefined).kickoffPrecision, null, "sin declaración no se inventa");
+  assert.equal(withPrecision(4, "minuto").kickoffPrecision, null, "un valor desconocido se descarta");
+});

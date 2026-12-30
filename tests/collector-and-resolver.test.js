@@ -115,3 +115,22 @@ test("resolveTeam sugiere el equipo más cercano cuando no hay coincidencia", ()
   assert.equal(resolution.reason, "not-found");
   assert.equal(resolution.suggestions[0].id, 1);
 });
+
+test("el colector declara que la fuente solo publica la fecha", () => {
+  const { records } = collect(csv("E0,16/08/24,12:00,Man United,Fulham,1,0,H,0,0,14,9,5,3,12,10,7,3,2,1,0,0"));
+  assert.equal(records[0].kickoffPrecision, "date", "sin hora fiable no se puede fingir una");
+  assert.match(records[0].date, /T12:00:00\.000Z$/, "la fecha se conserva a mediodía UTC como referencia");
+  assert.equal(records[0].date.slice(0, 10), "2024-08-16", "el día no cambia");
+});
+
+test("matchQueryTokens comparte criterio con el resolutor", async () => {
+  const { matchQueryTokens, tokenize } = await import("../engine/team-resolver.js");
+  assert.deepEqual(tokenize("Man Utd"), ["man", "utd"], "tokenizar normaliza en minúsculas sin tildes");
+  assert.equal(matchQueryTokens("Man United", "Man Utd"), true, "el alias «utd» se resuelve al comparar");
+  assert.equal(matchQueryTokens("Man United", "Manchester United"), true);
+  assert.equal(matchQueryTokens("Nott'm Forest", "nottingham"), true);
+  assert.equal(matchQueryTokens("Ath Madrid", "atletico madrid"), true);
+  assert.equal(matchQueryTokens("Ath Bilbao", "atletico madrid"), false, "no confunde dos equipos distintos");
+  assert.equal(matchQueryTokens("Chelsea", "real madrid"), false);
+  assert.equal(matchQueryTokens("Chelsea", ""), true, "una consulta vacía no filtra");
+});

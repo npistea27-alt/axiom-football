@@ -109,3 +109,33 @@ test("un almacén vacío no rompe el navegador de históricos", () => {
   assert.equal(result.summary.total, 0);
   assert.deepEqual(result.summary.competitions, []);
 });
+
+const aliasDataset = [
+  record({ fixtureId: 11, leagueId: 39, homeTeamId: 1, homeTeamName: "Man United", awayTeamId: 2, awayTeamName: "Fulham" }),
+  record({ fixtureId: 12, leagueId: 39, homeTeamId: 3, homeTeamName: "Man City", awayTeamId: 4, awayTeamName: "Everton" }),
+  record({ fixtureId: 13, leagueId: 39, homeTeamId: 5, homeTeamName: "Nott'm Forest", awayTeamId: 6, awayTeamName: "Chelsea" }),
+  record({ fixtureId: 14, leagueId: 140, homeTeamId: 7, homeTeamName: "Ath Madrid", awayTeamId: 8, awayTeamName: "Ath Bilbao" })
+];
+
+test("la búsqueda entiende nombres completos, alias y abreviaturas", () => {
+  const search = (query) => filterMatches(aliasDataset, { query, leagueLabel: label }).map((entry) => entry.fixtureId);
+  assert.deepEqual(search("Manchester United"), [11], "el nombre completo encuentra «Man United»");
+  assert.deepEqual(search("Man Utd"), [11], "la abreviatura «Utd» vale como «United»");
+  assert.deepEqual(search("Man United"), [11], "el nombre corto de la fuente sigue funcionando");
+  assert.deepEqual(search("manchester"), [11, 12], "una ciudad devuelve sus dos equipos");
+  assert.deepEqual(search("NOTTINGHAM FOREST"), [13], "«Nott'm Forest» se encuentra sin apóstrofo");
+  assert.deepEqual(search("nott"), [13], "el prefijo de la abreviatura basta");
+  assert.deepEqual(search("Atletico Madrid"), [14], "«Ath Madrid» se encuentra como «Atlético Madrid»");
+});
+
+test("la búsqueda no mezcla equipos de un mismo partido", () => {
+  assert.deepEqual(filterMatches(aliasDataset, { query: "real madrid", leagueLabel: label }), [], "«real madrid» no se compone de «Real Betis» + «Ath Madrid»");
+  assert.deepEqual(filterMatches(aliasDataset, { query: "atletico", leagueLabel: label }).map((entry) => entry.fixtureId), [14], "un solo equipo coincide");
+  assert.deepEqual(filterMatches(aliasDataset, { query: "bilbao madrid", leagueLabel: label }), [], "las palabras no se reparten entre local y visitante");
+});
+
+test("la fila indica si la fuente publica hora o solo fecha", () => {
+  assert.equal(toRow(record(), label).kickoffPrecision, "date", "sin marca se asume solo fecha");
+  assert.equal(toRow(record({ kickoffPrecision: "date" }), label).kickoffPrecision, "date");
+  assert.equal(toRow(record({ kickoffPrecision: "time" }), label).kickoffPrecision, "time");
+});

@@ -63,6 +63,8 @@ export function normalizeApiFixture(item, { leagueId, season, fetchedAt = new Da
     awayGoals: item.goals?.away ?? null,
     homeGoalsHT: item.score?.halftime?.home ?? null,
     awayGoalsHT: item.score?.halftime?.away ?? null,
+    // API-Football publica fecha y hora reales del kickoff.
+    kickoffPrecision: "time",
     dataSource,
     fetchedAt
   };

@@ -350,6 +350,9 @@ export function buildRecords(csvText, { code, seasonCode, registry, fetchedAt, l
       awayGoals,
       homeGoalsHT,
       awayGoalsHT,
+      // La fuente solo publica el día: la hora es un relleno a mediodía UTC y
+      // la interfaz debe decir «hora no disponible», no 12:00.
+      kickoffPrecision: "date",
       dataSource: "REAL",
       fetchedAt,
       stats: homeStats || awayStats ? { home: homeStats, away: awayStats, halves: null } : null,
