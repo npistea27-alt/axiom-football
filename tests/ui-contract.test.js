@@ -18,6 +18,34 @@ const engine = `${html}\n${bootstrap}`;
 /** Elementos creados en tiempo de ejecución por app.js. */
 const DYNAMIC_IDS = new Set(["log-analysis-btn"]);
 
+test("el manifest es instalable y funciona bajo una subruta (GitHub Pages)", () => {
+  const manifest = JSON.parse(read("manifest.webmanifest"));
+  assert.equal(manifest.name, "AXIOM FOOTBALL");
+  assert.equal(manifest.id, "./");
+  assert.equal(manifest.start_url, "./index.html");
+  assert.equal(manifest.scope, "./");
+  assert.equal(manifest.display, "standalone");
+
+  const sizes = manifest.icons.map((icon) => icon.sizes);
+  assert.ok(sizes.includes("192x192"), "falta el icono de 192 px");
+  assert.ok(sizes.includes("512x512"), "falta el icono de 512 px");
+  for (const icon of manifest.icons) {
+    assert.ok(existsSync(join(ROOT, icon.src)), `el icono ${icon.src} no existe`);
+    assert.doesNotMatch(icon.src, /^\//, `la ruta ${icon.src} es absoluta y rompe la subruta`);
+  }
+});
+
+test("el service worker solo cae al shell en navegaciones", () => {
+  // Devolver index.html ante un .js caído produce un error de sintaxis en el motor.
+  assert.match(sw, /request\.mode === "navigate"/);
+  assert.doesNotMatch(sw, /return cached \|\| cache\.match\("\.\/index\.html"\)/);
+});
+
+test("la foto guardada declara la devolución de las líneas enteras", () => {
+  // Dos líneas con la misma probabilidad y cuotas justas distintas parecían un error.
+  assert.match(app, /devolución \$\{\(refund \* 100\)\.toFixed\(1\)\}%/);
+});
+
 test("index.html no contiene ids duplicados", () => {
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);

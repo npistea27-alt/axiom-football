@@ -1692,7 +1692,15 @@ function renderSavedSnapshot(entry) {
   }
   const blocks = (entry.markets ?? []).map((market) => {
     const selections = (market.selections ?? [])
-      .map((selection) => `<li>${esc(selection.label)} · ${(Number(selection.probability) * 100).toFixed(1)}% · justa ${Number.isFinite(Number(selection.fairOdds)) ? Number(selection.fairOdds).toFixed(2) : "—"}</li>`)
+      .map((selection) => {
+        // Sin la devolución, dos líneas con la misma probabilidad mostraban cuotas
+        // justas distintas y parecía un error de cálculo.
+        const refund = Number(selection.push);
+        const refundNote = Number.isFinite(refund) && refund > 0.0001
+          ? ` · devolución ${(refund * 100).toFixed(1)}%`
+          : "";
+        return `<li>${esc(selection.label)} · ${(Number(selection.probability) * 100).toFixed(1)}%${refundNote} · justa ${Number.isFinite(Number(selection.fairOdds)) ? Number(selection.fairOdds).toFixed(2) : "—"}</li>`;
+      })
       .join("");
     return `<article class="snapshot-market">
       <b>${esc(market.label ?? "—")}</b>
@@ -1704,7 +1712,7 @@ function renderSavedSnapshot(entry) {
   detail.innerHTML = `
     <article class="panel">
       <div class="panel-head"><div><div class="eyebrow">FOTO GUARDADA</div><h3>${esc(entry.teams?.home?.name ?? "—")} vs ${esc(entry.teams?.away?.name ?? "—")}</h3></div><span class="tag neutral">${(entry.markets ?? []).length} mercados</span></div>
-      <p class="subtle tiny">${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(String(entry.kickoff ?? "—").replace("T", " ").slice(0, 16))} · ${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)}</p>
+      <p class="subtle tiny snapshot-meta">${esc(entry.competition ?? `Liga ${entry.leagueId ?? "?"}`)} · kickoff ${esc(String(entry.kickoff ?? "—").replace("T", " ").slice(0, 16))} · ${esc(entry.provenance?.label ?? "sin procedencia")} · ${esc(checksum)}</p>
       <p class="subtle tiny">Esta foto no se recalcula: refleja lo que el modelo publicó cuando se guardó. Sin resultados verificados no se calcula ROI ni calibración.</p>
       ${blocks ? `<div class="snapshot-markets">${blocks}</div>` : '<p class="subtle">El informe se guardó sin mercados publicados.</p>'}
     </article>`;
