@@ -92,13 +92,20 @@ export function localFixtureCandidates(records, { limit = 6 } = {}) {
  * falta en vez de fallar en silencio.
  */
 export function reportRequestProblems({ datasetSize = 0, home = {}, away = {}, kickoff = null } = {}) {
-  const problems = [];
+  // Sin históricos no tiene sentido culpar a los equipos: son tres avisos por
+  // una sola causa. Se devuelve un único problema con la ruta de importación.
   if (!datasetSize) {
-    problems.push({
-      field: "dataset",
-      message: "No hay históricos guardados: importa partidos en Historial para poder analizar."
-    });
+    return [
+      {
+        field: "dataset",
+        message:
+          "No hay históricos guardados: importa partidos en Historial → «Importación manual de históricos» " +
+          "(o pulsa «Cargar paquetes incluidos» si están junto a la aplicación) y vuelve a analizar."
+      }
+    ];
   }
+
+  const problems = [];
   const teamProblem = (field, label, resolution) => {
     const reason = resolution?.reason;
     const candidates = resolution?.candidates || [];

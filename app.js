@@ -769,6 +769,7 @@ $("#refresh-btn").addEventListener("click", () => {
 $("#fixture-search")?.addEventListener("input", filterFixtures);
 $("#competition-filter")?.addEventListener("change", filterFixtures);
 $("#report-competition")?.addEventListener("change", refreshMatchReportOptions);
+$("#report-season")?.addEventListener("change", refreshMatchReportOptions);
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   window.addEventListener("load", () => {
@@ -1138,12 +1139,11 @@ function analyzeFixture(fixture) {
 
   applyFixtureToReportForm(fixture);
   historicalContext = null;
-  const report = generateMatchReport();
   const panel = $(".match-report-panel");
   if (panel && typeof panel.scrollIntoView === "function") {
     panel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  return report;
+  return generateMatchReport();
 }
 
 function renderSystemQualityPanel() {
@@ -1172,23 +1172,95 @@ function renderSystemQualityPanel() {
 let datasetStore = null;
 let historicalCache = [];
 let pendingPreview = null;
+let historicalLoadError = null;
+let historicalWarning = null;
+let datasetLoad = null;
+const lazyEngineModules = new Map();
 
 function readHistoricalDataset() {
   return historicalCache;
 }
 
-async function initHistoricalStore() {
-  if (datasetStore) return historicalCache;
-  const factory = window.AXIOM_IMPORT?.createBrowserDatasetStore;
-  if (typeof factory !== "function") return historicalCache;
-  try {
-    datasetStore = factory();
-    await datasetStore.ready;
-    historicalCache = datasetStore.getAll();
-  } catch (error) {
-    setHistoricalImportStatus(`No se pudo preparar el guardado local: ${error?.message || "error"}`, "error");
+/**
+ * Módulos del motor cargados bajo demanda. El informe no puede depender de que
+ * el arranque completo del motor termine: si algo falla ahí, se importa solo lo
+ * que hace falta.
+ */
+async function lazyEngineModule(path) {
+  if (!lazyEngineModules.has(path)) {
+    lazyEngineModules.set(path, import(path).catch(() => null));
   }
-  return historicalCache;
+  return lazyEngineModules.get(path);
+}
+
+async function loadHistoricalStoreApi() {
+  if (window.AXIOM_IMPORT?.createBrowserDatasetStore) return window.AXIOM_IMPORT;
+  return lazyEngineModule("./engine/dataset-store.js");
+}
+
+async function loadIntakeApi() {
+  if (window.AXIOM_INTAKE?.prepareReportRequest) return window.AXIOM_INTAKE;
+  return lazyEngineModule("./engine/report-intake.js");
+}
+
+async function loadReportApi() {
+  if (window.AXIOM_REPORT?.buildMatchReport) return window.AXIOM_REPORT;
+  return lazyEngineModule("./engine/match-report.js");
+}
+
+async function loadTimeApi() {
+  if (window.AXIOM_TIME?.zonedDateTimeToUtc) return window.AXIOM_TIME;
+  return lazyEngineModule("./engine/time-zone.js");
+}
+
+let leagueNameMap = null;
+
+/**
+ * Nombres de competición sin depender del arranque del motor: se cachean del
+ * módulo compartido para que las etiquetas no degraden a «Liga 78».
+ */
+async function primeLeagueNames() {
+  if (leagueNameMap) return leagueNameMap;
+  const module = await lazyEngineModule("./engine/leagues.js");
+  if (module?.LEAGUE_NAMES) leagueNameMap = module.LEAGUE_NAMES;
+  return leagueNameMap;
+}
+
+/**
+ * Carga (una sola vez por llamada, compartida) y devuelve el dataset de
+ * históricos. Se puede esperar antes de generar un informe: así la vista no
+ * lee una caché vacía mientras IndexedDB todavía está abriendo.
+ */
+async function ensureHistoricalDataset() {
+  if (datasetLoad) return datasetLoad;
+  datasetLoad = (async () => {
+    await primeLeagueNames();
+    const module = await loadHistoricalStoreApi();
+    const factory = module?.createBrowserDatasetStore;
+    if (typeof factory !== "function") {
+      historicalLoadError = "el módulo de almacenamiento no está disponible";
+      return historicalCache;
+    }
+    try {
+      if (!datasetStore) datasetStore = factory();
+      await datasetStore.ready;
+      historicalCache = datasetStore.getAll();
+      const status = datasetStore.status?.() || {};
+      historicalLoadError = status.error || null;
+      historicalWarning = status.warning || null;
+    } catch (error) {
+      historicalLoadError = error?.message || "no se pudo leer el almacenamiento local";
+    }
+    return historicalCache;
+  })().finally(() => {
+    datasetLoad = null;
+  });
+  return datasetLoad;
+}
+
+/** Compatibilidad: los flujos de importación ya esperaban esta función. */
+async function initHistoricalStore() {
+  return ensureHistoricalDataset();
 }
 
 function setHistoricalImportStatus(message, tone = "") {
@@ -1219,7 +1291,11 @@ function renderHistoricalSummary() {
   if (records.length === 0) {
     summaryEl.innerHTML = '<p class="historical-empty">Sin históricos guardados en este dispositivo.</p>';
     integrityEl.innerHTML = "";
-    if (statusEl) statusEl.textContent = "Sin históricos importados. Se guardan solo en este dispositivo.";
+    if (statusEl) {
+      statusEl.textContent = historicalLoadError
+        ? `No se pudo leer el almacenamiento local: ${historicalLoadError}.`
+        : "Sin históricos importados. Se guardan solo en este dispositivo.";
+    }
     return;
   }
   if (statusEl) {
@@ -1403,7 +1479,8 @@ $("#historical-clear-btn")?.addEventListener("click", async () => {
     renderMatchReport(null);
     setMatchReportStatus("Históricos borrados: el informe anterior ya no se puede reproducir.");
     await refreshHistoricalViews();
-    setHistoricalImportStatus("Históricos locales eliminados.");
+    const warning = datasetStore?.status?.().warning || null;
+    setHistoricalImportStatus(warning || "Históricos locales eliminados.", warning ? "warning" : "");
   } catch (error) {
     setHistoricalImportStatus(error?.message || "No se pudieron borrar los históricos.", "error");
   }
@@ -1475,7 +1552,12 @@ let pendingStatsPreview = null;
 let matchReport = null;
 
 function leagueName(leagueId) {
-  return window.AXIOM_LEAGUES?.leagueLabel?.(leagueId) ?? `Liga ${leagueId}`;
+  const fromEngine = window.AXIOM_LEAGUES?.leagueLabel?.(leagueId);
+  if (fromEngine) return fromEngine;
+  const id = Number(leagueId);
+  const known = leagueNameMap?.[id];
+  if (known) return known;
+  return `Liga ${leagueId}`;
 }
 
 /** Misma etiqueta en pantalla, Markdown y registro: una sola fuente. */
@@ -1501,22 +1583,43 @@ function localFixtures() {
 function datasetTeamIndex(dataset) {
   const teams = new Map();
   for (const record of dataset) {
-    if (record.homeTeamId != null && record.homeTeamName) teams.set(Number(record.homeTeamId), record.homeTeamName);
-    if (record.awayTeamId != null && record.awayTeamName) teams.set(Number(record.awayTeamId), record.awayTeamName);
+    for (const [rawId, rawName] of [
+      [record.homeTeamId, record.homeTeamName],
+      [record.awayTeamId, record.awayTeamName]
+    ]) {
+      const id = Number(rawId);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const name = String(rawName ?? "").trim() || `Equipo ${id}`;
+      const known = teams.get(id);
+      if (known === undefined || (!String(known).trim() && name)) teams.set(id, name);
+    }
   }
   return new Map([...teams].sort((a, b) => String(a[1]).localeCompare(String(b[1]))));
 }
 
+/** Explica al usuario qué históricos ve el formulario y qué falta si no hay. */
+function renderReportDatasetHint(dataset) {
+  const hint = $("#report-dataset-hint");
+  if (!hint) return;
+  if (!dataset.length && historicalLoadError) {
+    hint.textContent = `No se pudo leer el almacenamiento local: ${historicalLoadError}.`;
+    hint.dataset.tone = "error";
+    return;
+  }
+  if (!dataset.length) {
+    hint.textContent =
+      "No hay históricos guardados todavía: impórtalos en Historial → «Importación manual de históricos» y vuelve a analizar.";
+    hint.dataset.tone = "warning";
+    return;
+  }
+  const teams = datasetTeamIndex(dataset).size;
+  hint.textContent = `${dataset.length} partidos y ${teams} equipos disponibles. Escribe el nombre del equipo o su ID.${historicalWarning ? ` ${historicalWarning}` : ""}`;
+  hint.dataset.tone = historicalWarning ? "warning" : "";
+}
+
 function refreshMatchReportOptions() {
   const dataset = readHistoricalDataset();
-  const list = $("#report-teams");
-  if (list) {
-    list.innerHTML = [...datasetTeamIndex(dataset)]
-      .map(([id, name]) => `<option value="${esc(name)}">${esc(String(id))}</option>`)
-      .join("");
-  }
-
-  const select = $("#report-competition");
+  const competition = $("#report-competition");
   const seasonSelect = $("#report-season");
   const leagueOf = (record) => Number(record.leagueId);
   const seasonOf = (record) => Number(record.season);
@@ -1532,22 +1635,37 @@ function refreshMatchReportOptions() {
     seasonSelect.value = seasons.some((id) => String(id) === current) ? current : "";
   };
 
-  if (select) {
-    const current = select.value;
+  if (competition) {
+    const current = competition.value;
     const leagues = unique(dataset.map(leagueOf));
-    select.innerHTML = `<option value="">Todas las competiciones</option>${leagues
+    competition.innerHTML = `<option value="">Todas las competiciones</option>${leagues
       .map((id) => `<option value="${id}">${esc(leagueName(id))}</option>`)
       .join("")}`;
-    select.value = leagues.some((id) => String(id) === current) ? current : "";
+    competition.value = leagues.some((id) => String(id) === current) ? current : "";
     // La temporada depende de la competición elegida: no se ofrecen combinaciones vacías.
-    const scoped = select.value ? dataset.filter((record) => String(leagueOf(record)) === select.value) : dataset;
-    fillSeasons(scoped);
+    fillSeasons(competition.value ? dataset.filter((record) => String(leagueOf(record)) === competition.value) : dataset);
   } else {
     fillSeasons(dataset);
   }
 
+  // Solo se ofrecen equipos que jugaron en la competición y temporada elegidas.
+  const list = $("#report-teams");
+  if (list) {
+    const league = competition?.value || "";
+    const season = seasonSelect?.value || "";
+    const scoped = dataset.filter(
+      (record) =>
+        (!league || String(leagueOf(record)) === league) && (!season || String(seasonOf(record)) === season)
+    );
+    const source = scoped.length > 0 ? scoped : dataset;
+    list.innerHTML = [...datasetTeamIndex(source)]
+      .map(([id, name]) => `<option value="${esc(name)}">${esc(String(id))}</option>`)
+      .join("");
+  }
+
   const date = $("#report-date");
   if (date && !date.value) date.value = new Date().toISOString().slice(0, 10);
+  renderReportDatasetHint(dataset);
 }
 
 function reportFormChip(entry) {
@@ -2205,61 +2323,67 @@ function historicalContextMatchesForm() {
   );
 }
 
-$("#match-report-form")?.addEventListener("submit", (event) => {
+$("#match-report-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!pendingHistoricalAnalyze && !historicalContextMatchesForm()) historicalContext = null;
-  generateMatchReport();
+  await generateMatchReport();
 });
 
 /**
  * Único punto de entrada del informe: lo usan el formulario y «Analizar
- * partido». Siempre limpia el informe anterior antes de calcular, para que
- * nunca se muestre ni se guarde un resultado viejo.
+ * partido». Espera a que el dataset esté cargado, limpia el informe anterior
+ * antes de calcular y nunca deja la vista leyendo una caché vacía.
  */
-function generateMatchReport() {
-  const status = $("#match-report-status");
-  const dataset = readHistoricalDataset();
-  const reportApi = window.AXIOM_REPORT;
-  const requestApi = window.AXIOM_REPORT_REQUEST;
-
+async function generateMatchReport() {
+  const dataset = await ensureHistoricalDataset();
   matchReport = null;
   renderMatchReport(null);
+  renderReportDatasetHint(dataset);
 
-  if (!reportApi?.buildMatchReport) {
-    setMatchReportStatus("El módulo de informes no está disponible todavía.", "warning");
+  const [reportApi, intakeApi, timeApi] = await Promise.all([loadReportApi(), loadIntakeApi(), loadTimeApi()]);
+
+  if (!intakeApi?.prepareReportRequest) {
+    setMatchReportStatus("El módulo de informes no está disponible: recarga la página.", "warning");
     return null;
   }
 
-  const homeResolution = resolveTeamCandidates($("#report-home")?.value, dataset);
-  const awayResolution = resolveTeamCandidates($("#report-away")?.value, dataset);
-  const homeTeamId = homeResolution.reason === "ambiguous" ? null : homeResolution.id;
-  const awayTeamId = awayResolution.reason === "ambiguous" ? null : awayResolution.id;
-
   const dateValue = $("#report-date")?.value;
   const timeValue = $("#report-time")?.value || "12:00";
-  const timeZone = $("#report-zone")?.value || window.AXIOM_TIME?.DEFAULT_TIME_ZONE || "America/Bogota";
+  const timeZone = $("#report-zone")?.value || timeApi?.DEFAULT_TIME_ZONE || "America/Bogota";
   const kickoff = dateValue
-    ? window.AXIOM_TIME?.zonedDateTimeToUtc?.({ date: dateValue, time: timeValue, timeZone })
+    ? timeApi?.zonedDateTimeToUtc?.({ date: dateValue, time: timeValue, timeZone }) ?? null
     : null;
 
-  const problems = requestApi?.reportRequestProblems
-    ? requestApi.reportRequestProblems({
-        datasetSize: dataset.length,
-        home: homeResolution,
-        away: awayResolution,
-        kickoff
-      })
-    : [];
-  if (problems.length) {
-    setMatchReportStatus(requestApi.summarizeReportProblems(problems), "warning");
+  const intake = intakeApi.prepareReportRequest({
+    dataset,
+    home: $("#report-home")?.value,
+    away: $("#report-away")?.value,
+    kickoff
+  });
+
+  // Si el almacenamiento falló, esa es la causa real: no se disfraza de
+  // «no hay históricos» ni se inventan datos.
+  if (!dataset.length && historicalLoadError) {
+    setMatchReportStatus(
+      `No se pudo leer el almacenamiento local: ${historicalLoadError}. Recarga la página o revisa el almacenamiento del navegador; no se analiza sin datos.`,
+      "warning"
+    );
+    return null;
+  }
+  if (!intake.ok) {
+    setMatchReportStatus(intake.message, "warning");
+    return null;
+  }
+  if (!reportApi?.buildMatchReport) {
+    setMatchReportStatus("El módulo de informes no está disponible todavía: recarga la página.", "warning");
     return null;
   }
 
   try {
     matchReport = reportApi.buildMatchReport({
       dataset,
-      homeTeamId,
-      awayTeamId,
+      homeTeamId: intake.homeTeamId,
+      awayTeamId: intake.awayTeamId,
       kickoff,
       timeZone,
       leagueId: $("#report-competition")?.value || null,
@@ -2654,3 +2778,6 @@ setTimeout(() => {
   }
 }, 12000);
 refreshDerivedPanels();
+// Los históricos se cargan al arrancar, no solo cuando el motor termina: el
+// formulario y el listado de equipos deben estar listos aunque el motor falle.
+refreshHistoricalViews();

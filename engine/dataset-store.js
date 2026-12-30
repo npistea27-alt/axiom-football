@@ -106,29 +106,54 @@ export function createIndexedDbDatasetAdapter({
 /**
  * Caché síncrona + persistencia asíncrona.
  * `getAll()` funciona en cualquier momento; `ready` resuelve la carga inicial.
+ * Si el almacenamiento principal falla (IndexedDB bloqueado por el navegador,
+ * cuota agotada, modo privado), se usa `fallbackAdapter` para no perder los
+ * históricos que ya estaban guardados.
  */
-export function createDatasetStore({ adapter, key = DATASET_STORAGE_KEY, legacyAdapter = null } = {}) {
+export function createDatasetStore({
+  adapter,
+  key = DATASET_STORAGE_KEY,
+  legacyAdapter = null,
+  fallbackAdapter = null
+} = {}) {
   if (!adapter) throw new Error("El almacén del dataset requiere un adaptador.");
 
-  const state = { records: [], error: null, source: adapter.kind || "custom" };
+  const state = { records: [], error: null, warning: null, source: adapter.kind || "custom" };
+
+  const readAll = async (target) => normalizeList(await target.load());
 
   const ready = (async () => {
     try {
-      let records = normalizeList(await adapter.load());
-      if (records.length === 0 && legacyAdapter) {
+      state.records = await readAll(adapter);
+    } catch (error) {
+      if (!fallbackAdapter) {
+        state.error = error?.message || "No se pudo cargar el dataset.";
+        return state.records;
+      }
+      try {
+        state.records = await readAll(fallbackAdapter);
+        state.source = `${adapter.kind}+fallback:${fallbackAdapter.kind}`;
+        state.warning = `El almacenamiento principal falló (${error?.message || "error"}); se leen los históricos del almacenamiento alternativo.`;
+        return state.records;
+      } catch {
+        state.error = error?.message || "No se pudo cargar el dataset.";
+        return state.records;
+      }
+    }
+
+    try {
+      if (state.records.length === 0 && legacyAdapter) {
         const legacy = normalizeList(await legacyAdapter.load());
         if (legacy.length > 0) {
-          records = legacy;
-          await adapter.save(records);
+          state.records = legacy;
+          await adapter.save(state.records);
           state.source = `${adapter.kind}+migrated`;
         }
       }
-      state.records = records;
-      return state.records;
     } catch (error) {
-      state.error = error?.message || "No se pudo cargar el dataset.";
-      return state.records;
+      state.error = error?.message || "No se pudo migrar el dataset.";
     }
+    return state.records;
   })();
 
   const persist = async (records) => {
@@ -136,7 +161,18 @@ export function createDatasetStore({ adapter, key = DATASET_STORAGE_KEY, legacyA
     try {
       await adapter.save(records);
       state.error = null;
+      state.warning = null;
     } catch (error) {
+      if (fallbackAdapter) {
+        try {
+          await fallbackAdapter.save(records);
+          state.error = null;
+          state.warning = `El almacenamiento principal falló (${error?.message || "error"}); el dataset se guardó en el almacenamiento alternativo.`;
+          return state.records;
+        } catch {
+          // Se informa el error del almacenamiento principal.
+        }
+      }
       state.error = error?.message || "No se pudo guardar el dataset.";
       throw error;
     }
@@ -149,7 +185,7 @@ export function createDatasetStore({ adapter, key = DATASET_STORAGE_KEY, legacyA
       return state.records;
     },
     status() {
-      return { count: state.records.length, source: state.source, error: state.error };
+      return { count: state.records.length, source: state.source, error: state.error, warning: state.warning };
     },
     async replaceAll(records) {
       return persist(normalizeList(records));
@@ -161,12 +197,27 @@ export function createDatasetStore({ adapter, key = DATASET_STORAGE_KEY, legacyA
     },
     async clear() {
       state.records = [];
-      try {
-        await adapter.remove();
-        state.error = null;
-      } catch (error) {
-        state.error = error?.message || "No se pudo borrar el dataset.";
-        throw error;
+      state.warning = null;
+      const targets = [adapter, fallbackAdapter].filter(Boolean);
+      const failures = [];
+      for (const target of targets) {
+        try {
+          await target.remove();
+        } catch (error) {
+          failures.push({ target, error });
+        }
+      }
+      if (failures.length === targets.length && failures.length > 0) {
+        state.error = failures[0].error?.message || "No se pudo borrar el dataset.";
+        throw failures[0].error;
+      }
+      // Borrado parcial: los históricos reaparecerían al recargar desde el
+      // almacén que falló, así que se advierte en vez de decir «eliminados».
+      state.error = null;
+      if (failures.length > 0) {
+        state.warning = `No se pudo borrar todo el almacenamiento (${
+          failures[0].error?.message || "error"
+        }); puede reaparecer al recargar.`;
       }
       return state.records;
     }
@@ -184,7 +235,8 @@ export function createBrowserDatasetStore({
   if (indexedDb) {
     try {
       const adapter = createIndexedDbDatasetAdapter({ factory: indexedDb, key: "historical" });
-      return createDatasetStore({ adapter, key, legacyAdapter });
+      // El respaldo también sirve para guardar si IndexedDB falla en tiempo de ejecución.
+      return createDatasetStore({ adapter, key, legacyAdapter, fallbackAdapter: legacyAdapter });
     } catch {
       // Sigue con localStorage.
     }
