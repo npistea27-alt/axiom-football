@@ -503,6 +503,24 @@ function halvesGoalMarkets({ dataset = [], homeTeamId, awayTeamId, referenceDate
   return markets;
 }
 
+/**
+ * Motivo de abstención de un mercado por equipo. Separa dos causas que antes
+ * compartían mensaje: la liga no tiene el dato y falta el historial de un
+ * equipo (que deja las tasas en null aunque haya cientos de partidos).
+ */
+function statShortfallReason({ field, sampleSize, homeMatches, awayMatches }) {
+  if (sampleSize < MIN_MARKET_SAMPLE) {
+    return `Datos insuficientes: ${sampleSize} partidos con ${field} (mínimo ${MIN_MARKET_SAMPLE}).`;
+  }
+  const missing = [];
+  if (!(homeMatches > 0)) missing.push("local");
+  if (!(awayMatches > 0)) missing.push("visitante");
+  if (missing.length > 0) {
+    return `Sin historial de ${field} del equipo ${missing.join(" y ")}: no hay partidos previos con ese dato en esta liga.`;
+  }
+  return `No se pudieron estimar las tasas de ${field}: historial incompleto en alguno de los dos equipos.`;
+}
+
 function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines }) {
   const coverage = statsCoverage(records, ["corners"]);
   const values = pairValues(records, (record, side) => record?.stats?.[side]?.corners);
@@ -533,6 +551,12 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
   });
 
   if (values.total.length < MIN_MARKET_SAMPLE || !Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) {
+    const shortfall = statShortfallReason({
+      field: "corners",
+      sampleSize: values.total.length,
+      homeMatches: homeRates.matches,
+      awayMatches: awayRates.matches
+    });
     return familyBlock({
       family: "CORNERS",
       label: "Corners",
@@ -544,7 +568,7 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
           label: "Corners totales",
           probabilities: null,
           sample,
-          reason: `Datos insuficientes: ${values.total.length} partidos con corners (mínimo ${MIN_MARKET_SAMPLE}).`,
+          reason: shortfall,
           confidence
         })
       ]
@@ -687,6 +711,12 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
   });
 
   if (cards.total.length < MIN_MARKET_SAMPLE || !Number.isFinite(lambdaHome) || !Number.isFinite(lambdaAway)) {
+    const shortfall = statShortfallReason({
+      field: "tarjetas",
+      sampleSize: cards.total.length,
+      homeMatches: homeRates.matches,
+      awayMatches: awayRates.matches
+    });
     return familyBlock({
       family: "CARDS",
       label: "Tarjetas",
@@ -699,7 +729,7 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
           probabilities: null,
           sample,
           settlement: { id: profile.id, label: profile.label },
-          reason: `Datos insuficientes: ${cards.total.length} partidos con tarjetas (mínimo ${MIN_MARKET_SAMPLE}).`,
+          reason: shortfall,
           confidence
         })
       ]
