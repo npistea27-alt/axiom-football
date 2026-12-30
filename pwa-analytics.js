@@ -5,7 +5,7 @@
  * recomendaciones no validadas en producción.
  */
 
-import { MODEL_STATUS } from "./engine/model-validation.js";
+import { MODEL_STATUS_LABEL, officialModelStatus } from "./engine/model-validation.js";
 
 export const DATA_ORIGIN_BADGES = {
   REAL: { label: "DATOS REALES", tone: "ok" },
@@ -67,13 +67,13 @@ export function renderMatchAnalysisCard(analysis, uiState = "AVAILABLE") {
 
 export function renderModelQualityPanel(metrics = {}) {
   const origin = DATA_ORIGIN_BADGES[metrics.dataOrigin || "UNAVAILABLE"] || DATA_ORIGIN_BADGES.UNAVAILABLE;
-  // El estado oficial nunca depende de una métrica del llamante: solo de
-  // officialModelStatus() con una huella aprobada a mano.
-  const official = metrics.modelStatus || MODEL_STATUS.NOT_VALIDATED;
-  const validatedBadge =
-    official === MODEL_STATUS.VALIDATED
-      ? { label: "MODELO VALIDADO", tone: "ok" }
-      : { label: "MODELO NO VALIDADO", tone: "warn" };
+  // El estado se recalcula aquí: ni `modelStatus` ni `isModelValidated` del
+  // llamante pueden activar la etiqueta de validación. Solo una huella
+  // presente en APPROVED_PROTOCOL_RUNS lo consigue.
+  const official = officialModelStatus(metrics.protocolRunChecksum ?? null);
+  const validatedBadge = official.isModelValidated
+    ? { label: MODEL_STATUS_LABEL.VALIDATED, tone: "ok" }
+    : { label: MODEL_STATUS_LABEL.NOT_VALIDATED, tone: "warn" };
   return `
     <section class="axiom-card axiom-quality-panel">
       <header>
