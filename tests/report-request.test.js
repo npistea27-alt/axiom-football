@@ -86,11 +86,25 @@ test("sin históricos el mensaje dice exactamente qué falta", () => {
     away: { id: null, reason: "empty", candidates: [] },
     kickoff: null
   });
-  assert.deepEqual(problems.map((problem) => problem.field), ["dataset", "home", "away", "kickoff"]);
+  // Una sola causa, un solo aviso: culpar a los equipos cuando no hay datos
+  // convierte un problema en tres y despista al usuario.
+  assert.deepEqual(problems.map((problem) => problem.field), ["dataset"]);
   assert.match(problems[0].message, /No hay históricos guardados/);
-  assert.match(problems[1].message, /Falta el equipo local/);
-  assert.match(problems[2].message, /Falta el equipo visitante/);
-  assert.match(problems[3].message, /Revisa fecha, hora y zona horaria/);
+  assert.match(problems[0].message, /Importación manual/);
+  assert.doesNotMatch(problems[0].message, /No se encontró el equipo/);
+});
+
+test("sin históricos no se culpa a los equipos aunque se hayan escrito nombres", () => {
+  const problems = reportRequestProblems({
+    datasetSize: 0,
+    home: { id: null, reason: "not-found", candidates: [], suggestions: [] },
+    away: { id: null, reason: "not-found", candidates: [], suggestions: [] },
+    kickoff: { date: "2026-12-30", time: "12:00" }
+  });
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].field, "dataset");
+  assert.match(summarizeReportProblems(problems), /importa partidos en Historial/);
+  assert.doesNotMatch(summarizeReportProblems(problems), /equipo local/);
 });
 
 test("un equipo que no está en los históricos se explica con su nombre", () => {

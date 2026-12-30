@@ -116,6 +116,7 @@
           <div class="panel-head"><div><div class="eyebrow">FLUJO GUIADO</div><h3 id="match-report-title">Informe de partido</h3></div><span class="tag warning">MODELO NO VALIDADO</span></div>
           <p class="subtle">Elige dos equipos de tus históricos, la competición y el kickoff (fecha, hora y zona). Solo se evalúan los mercados con muestra suficiente; el resto se abstiene y explica qué importar. La referencia es la hora de inicio: ningún partido que empiece en ese instante cuenta como histórico.</p>
           <form id="match-report-form" class="form-grid">
+            <p id="report-dataset-hint" class="subtle tiny wide historical-import-status" aria-live="polite">Comprobando históricos guardados…</p>
             <label>Equipo local<input id="report-home" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 1"></label>
             <label>Equipo visitante<input id="report-away" list="report-teams" required maxlength="60" placeholder="Ej. Equipo 5"></label>
             <label>Competición<select id="report-competition"><option value="">Todas las competiciones</option></select></label>
@@ -312,7 +313,11 @@
           <div id="historical-preview" class="historical-preview" hidden></div>
           <div id="historical-summary" class="historical-summary" aria-live="polite"></div>
           <div id="historical-integrity" class="historical-integrity" aria-live="polite"></div>
-          <div class="form-actions"><button class="secondary-btn" id="historical-backtest-btn" type="button">Calcular backtest local</button></div>
+          <div class="historical-backtest-block">
+            <h4>Diagnóstico interno de los históricos</h4>
+            <p>Calcula métricas con el motor del navegador para revisar los históricos importados. No aplica los bloques temporales del protocolo de validación <code>docs/BACKTEST_VALIDATION_PROTOCOL.md</code> y no puede cambiar el estado del modelo: el estado oficial es siempre <strong>NO VALIDADO</strong> hasta una revisión humana registrada.</p>
+            <div class="form-actions"><button class="secondary-btn" id="historical-backtest-btn" type="button">Calcular diagnóstico interno</button></div>
+          </div>
           <div id="historical-backtest" class="historical-backtest" aria-live="polite"></div>
           <div class="historical-stats-block">
             <h4>Estadísticas de partido (opcional)</h4>

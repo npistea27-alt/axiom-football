@@ -268,3 +268,37 @@
   y sin tildes.
 - La build de pruebas incluye `data/*.json` y el botón «Cargar paquetes
   incluidos»; `probeBundledPackages()` lo oculta cuando no hay `data/_manifest.json`.
+
+## Backtest walk-forward (validación fuera de muestra)
+
+- `npm run backtest` ejecuta `backtest/run.mjs` sobre el protocolo
+  `docs/BACKTEST_VALIDATION_PROTOCOL.md`: bloques de 28 días, historia solo
+  anterior al bloque y liquidación real de cada mercado.
+- Configuraciones congeladas en `backtest/configs/` (liga completa y por
+  temporada). No se ajustan parámetros mirando el bloque de prueba.
+- Artefactos en `artifacts/backtest/<run-id>/` (ignorado por Git): `manifest.json`
+  con SHA, huella del motor y checksums; `leakage-controls.json`;
+  `coverage.json`; `predictions.jsonl`; `metrics.json`; `report.md`.
+- El motor no se modifica: el backtest importa `buildMatchReport` en lectura.
+  Cualquier veredicto distinto de `NO_VALIDADO` exige criterio aprobado antes de
+  ver resultados y un nuevo bloque de prueba no utilizado.
+- Mercados no liquidables con la fuente actual: mitades de corners/tarjetas,
+  fueras de juego y jugadores. ROI/EV: `NO EVALUABLE` (sin cuotas históricas).
+
+## Estado del modelo (integridad de validación)
+
+- El estado oficial vive en `engine/model-validation.js` y es **NO_VALIDADO**.
+  Solo cambia si una huella de ejecución aparece en `APPROVED_PROTOCOL_RUNS`,
+  lista vacía que se edita a mano tras revisar el protocolo.
+- `evaluateModelValidationStatus()` es diagnóstico: puede devolver
+  `thresholdsMet: true` y `canRequestReview: true`, pero nunca
+  `isModelValidated: true`. Ignora cualquier `isModelValidated` que envíe el
+  llamante.
+- `engine/backtest.js` es el diagnóstico interno del navegador: devuelve
+  `source: "LEGACY_BACKTEST"` y `canChangeModelStatus: false`. Sus baselines de
+  Over 2.5 y BTTS salen de la frecuencia histórica de la liga (uniforme = 0.5),
+  nunca de las probabilidades del modelo.
+- `analyzeMatch()` deriva la validación de `protocolRunChecksum`, no de una
+  bandera del llamante: un resultado del backtest antiguo no aprueba valor.
+- La interfaz presenta ese cálculo como «diagnóstico interno» y muestra siempre
+  el estado oficial; el backtest walk-forward del protocolo es `npm run backtest`.
