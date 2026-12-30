@@ -733,7 +733,12 @@ $("#competition-filter")?.addEventListener("change", filterFixtures);
 $("#report-competition")?.addEventListener("change", refreshMatchReportOptions);
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((error) => {
+      // Sin aviso, un precache roto parecía "sin service worker" y nadie se enteraba.
+      console.warn("No se pudo registrar el service worker:", error?.message || error);
+    });
+  });
 }
 
 let installPrompt;
@@ -755,13 +760,121 @@ showView(titles[initial] ? initial : "inicio", { historyMode: "replace" });
 renderHistory();
 loadData(false);
 
-const MANUAL_ENGINE_ERROR =
-  "El motor de cálculo aún no está disponible. Recarga la página e inténtalo de nuevo.";
+/* ------------------------------------------------------------------ *
+ * Arranque del motor: aviso, diagnóstico y reintento.
+ * Un módulo que no se descarga deja la app navegable pero sin análisis;
+ * el aviso lo dice sin exponer rutas con parámetros ni credenciales.
+ * ------------------------------------------------------------------ */
+
+function engineState() {
+  return window.AXIOM_ENGINE_STATE ?? { status: "loading", attempts: 1, slow: false, failures: [] };
+}
+
+function engineFailureList(state) {
+  const failures = Array.isArray(state.failures) ? state.failures : [];
+  if (failures.length === 0) return "";
+  const items = failures.slice(0, 3)
+    .map((failure) => `<li><b>${esc(failure.label ?? "módulo")}</b> · <code>${esc(failure.module ?? "")}</code> · ${esc(failure.reason ?? "")}</li>`)
+    .join("");
+  const rest = failures.length > 3 ? `<li>y ${failures.length - 3} módulo${failures.length - 3 === 1 ? "" : "s"} más</li>` : "";
+  return `<ul class="engine-failures">${items}${rest}</ul>`;
+}
+
+function renderEngineNotice(state = engineState()) {
+  const el = $("#engine-notice");
+  if (!el) return;
+  if (state.status === "ready" || (state.status === "loading" && !state.slow)) {
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
+  }
+
+  const attempts = Number(state.attempts) || 1;
+  if (state.status === "loading") {
+    el.className = "engine-notice warning";
+    el.innerHTML = `<div class="engine-notice-body"><b>El motor de análisis sigue cargando</b><p>Tarda más de lo normal. La navegación y tus datos siguen disponibles mientras termina.</p></div>`;
+    el.hidden = false;
+    return;
+  }
+
+  const online = typeof navigator === "undefined" || navigator.onLine !== false;
+  el.className = "engine-notice danger";
+  el.innerHTML = `
+    <div class="engine-notice-body">
+      <b>El motor de análisis no está disponible</b>
+      <p>La navegación, el seguimiento de apuestas y los datos ya guardados siguen funcionando. El informe de partido, los mercados, la importación y el panel de calidad necesitan el motor.</p>
+      ${engineFailureList(state)}
+      <details class="engine-diagnostic">
+        <summary>Diagnóstico técnico</summary>
+        <ul>
+          <li>Versión del arranque: ${esc(String(state.version ?? "—"))}</li>
+          <li>Intento: ${attempts}</li>
+          <li>Último fallo: ${esc(String(state.finishedAt ?? "—"))}</li>
+          <li>Conexión: ${online ? "en línea" : "sin conexión"}</li>
+        </ul>
+        <p class="subtle tiny">Solo se muestra el módulo y el motivo. Ninguna credencial ni dirección con parámetros.</p>
+      </details>
+    </div>
+    <div class="engine-actions">
+      <button type="button" class="secondary-btn" data-engine-retry>Reintentar carga</button>
+      ${attempts >= 2 ? '<button type="button" class="secondary-btn" data-engine-reload>Recargar página</button>' : ""}
+    </div>`;
+  el.hidden = false;
+}
+
+/**
+ * Reintento en caliente: vuelve a importar el arranque con un parámetro de
+ * versión para que el navegador no reutilice el módulo fallido. No toca
+ * IndexedDB ni localStorage, así que es seguro repetirlo.
+ */
+async function retryEngineLoad() {
+  const previous = engineState();
+  const attempt = (Number(previous.attempts) || 1) + 1;
+  renderEngineNotice({ ...previous, status: "loading", slow: false, attempts: attempt });
+  try {
+    const module = await import(`./engine/bootstrap.js?retry=${attempt}`);
+    await module.bootEngine({ retry: attempt, attempts: attempt });
+  } catch (error) {
+    const state = {
+      status: "failed",
+      attempts: attempt,
+      slow: false,
+      failures: [{
+        module: "./engine/bootstrap.js",
+        label: "arranque",
+        reason: String(error && error.message ? error.message : error).slice(0, 160)
+      }],
+      version: 0,
+      startedAt: null,
+      finishedAt: new Date().toISOString()
+    };
+    window.AXIOM_ENGINE_STATE = state;
+    renderEngineNotice(state);
+  }
+}
+
+window.AXIOM_ENGINE_RETRY = retryEngineLoad;
+
+$("#engine-notice")?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-engine-retry]")) {
+    retryEngineLoad();
+    return;
+  }
+  if (event.target.closest("[data-engine-reload]")) location.reload();
+});
+
+function engineUnavailableMessage() {
+  const state = engineState();
+  if (state.status === "loading") {
+    return "El motor de análisis se está cargando. Espera unos segundos y vuelve a intentarlo.";
+  }
+  return "El motor de análisis no está disponible. Revisa el aviso superior y pulsa «Reintentar carga».";
+}
 
 function runManualEngine(input) {
   const engine = window.AXIOM_ANALYTICS;
   if (!engine || typeof engine.runManualAnalysis !== "function") {
-    throw new Error(MANUAL_ENGINE_ERROR);
+    throw new Error(engineUnavailableMessage());
   }
   return engine.runManualAnalysis(input);
 }
@@ -2006,4 +2119,35 @@ $("#historical-stats-confirm-btn")?.addEventListener("click", async () => {
 });
 
 window.addEventListener("axiom:history-ready", () => { refreshHistoricalViews(); });
+
+["axiom:engine-ready", "axiom:engine-failed", "axiom:engine-loading"].forEach((type) => {
+  window.addEventListener(type, () => {
+    const state = engineState();
+    renderEngineNotice(state);
+    if (type === "axiom:engine-ready") {
+      refreshDerivedPanels();
+      refreshHistoricalViews();
+      filterFixtures();
+    }
+  });
+});
+
+renderEngineNotice();
+
+// Si el arranque no llega ni a ejecutarse no habrá ningún evento: se avisa igual.
+setTimeout(() => {
+  const state = window.AXIOM_ENGINE_STATE;
+  if (!state) {
+    renderEngineNotice({
+      status: "failed",
+      attempts: 1,
+      slow: false,
+      version: 0,
+      finishedAt: new Date().toISOString(),
+      failures: [{ module: "./engine/bootstrap.js", label: "arranque", reason: "El arranque no llegó a ejecutarse" }]
+    });
+  } else if (state.status === "loading" && !state.slow) {
+    renderEngineNotice({ ...state, slow: true });
+  }
+}, 12000);
 refreshDerivedPanels();

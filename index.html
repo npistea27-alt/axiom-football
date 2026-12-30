@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#07110e">
   <meta name="description" content="AXIOM FOOTBALL — Intelligence behind football.">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/favicon.ico" sizes="32x32">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <link rel="stylesheet" href="styles.css">
@@ -44,6 +45,8 @@
           <button class="icon-btn" id="refresh-btn" title="Actualizar datos">↻</button>
         </div>
       </header>
+
+      <div id="engine-notice" class="engine-notice" role="status" aria-live="polite" hidden></div>
 
       <section class="view active" id="view-inicio">
         <div class="hero">
@@ -322,41 +325,28 @@
     </main>
   </div>
   <script type="module">
-    import { analyzeMatch } from "./engine/match-analysis.js";
-    import { runManualAnalysis } from "./engine/manual-model.js";
-    import { renderMatchAnalysisCard, renderModelQualityPanel } from "./pwa-analytics.js";
-    import { getMatchHistoryInputs } from "./engine/historical-store.js";
-    import { normalizeApiFixture } from "./engine/historical-ingestion.js";
-    import { LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel, validateHistoricalDataset } from "./engine/validate-historical-data.js";
-    import { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance } from "./engine/manual-import.js";
-    import { DEFAULT_LINES, MARKET_FAMILIES, applyOdds, evaluateMarkets } from "./engine/market-catalog.js";
-    import { CARD_SETTLEMENT_PROFILES, expectedValue, fairOdds } from "./engine/market-models.js";
-    import { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS } from "./engine/match-report.js";
-    import { reportScopeLabel, reportToMarkdown } from "./engine/report-export.js";
-    import { kickoffPartsInZone, localFixtureCandidates, reportRequestProblems, summarizeReportProblems } from "./engine/report-request.js";
-    import { appendSnapshot, snapshotFromReport, summarizeSnapshots } from "./engine/report-log.js";
-    import { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc } from "./engine/time-zone.js";
-    import { validateFamily } from "./engine/family-validation.js";
-    import { createBrowserDatasetStore } from "./engine/dataset-store.js";
-    import { runWalkForwardBacktest } from "./engine/backtest.js";
-    import { evaluateModelValidationStatus } from "./engine/model-validation.js";
-    import { MIN_SAMPLE_MATCHES } from "./engine/dixon-coles.js";
-    import { summarizeDashboardMetrics } from "./engine/dashboard-metrics.js";
-    import { compareOdds, parseOddsLines } from "./engine/odds-comparison.js";
-    import { attachOpponentStrength, computeTeamRatings } from "./engine/team-strength.js";
-    window.AXIOM_ANALYTICS = { analyzeMatch, runManualAnalysis, renderMatchAnalysisCard, renderModelQualityPanel, MIN_SAMPLE_MATCHES, summarizeDashboardMetrics, parseOddsLines, compareOdds, computeTeamRatings, attachOpponentStrength };
-    window.AXIOM_HISTORY = { getMatchHistoryInputs, normalizeApiFixture, validateHistoricalDataset };
-    window.AXIOM_IMPORT = { applyImport, applyStatsImport, buildImportManifests, buildImportPreview, buildStatsPreview, summarizeProvenance, createBrowserDatasetStore };
-    window.AXIOM_MARKETS = { DEFAULT_LINES, MARKET_FAMILIES, CARD_SETTLEMENT_PROFILES, applyOdds, evaluateMarkets, validateFamily, expectedValue, fairOdds };
-    window.AXIOM_REPORT = { buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS };
-    window.AXIOM_REPORT_EXPORT = { reportScopeLabel, reportToMarkdown };
-    window.AXIOM_REPORT_REQUEST = { kickoffPartsInZone, localFixtureCandidates, reportRequestProblems, summarizeReportProblems };
-    window.AXIOM_REPORT_LOG = { appendSnapshot, snapshotFromReport, summarizeSnapshots };
-    window.AXIOM_TIME = { DEFAULT_TIME_ZONE, TIME_ZONES, describeInstant, zonedDateTimeToUtc };
-    window.AXIOM_LEAGUES = { LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel };
-    window.AXIOM_VALIDATION = { runWalkForwardBacktest, evaluateModelValidationStatus };
-    window.dispatchEvent(new CustomEvent("axiom:analytics-ready"));
-    window.dispatchEvent(new CustomEvent("axiom:history-ready"));
+    // Carga dinámica: si el arranque o cualquiera de sus módulos falla, queda
+    // registrado en AXIOM_ENGINE_STATE y la interfaz muestra el aviso con
+    // reintento, en vez de quedarse sin motor y sin explicación.
+    import("./engine/bootstrap.js")
+      .then((module) => module.bootEngine())
+      .catch((error) => {
+        const state = {
+          status: "failed",
+          attempts: 1,
+          slow: false,
+          failures: [{
+            module: "./engine/bootstrap.js",
+            label: "arranque",
+            reason: String(error && error.message ? error.message : error).slice(0, 160)
+          }],
+          version: 0,
+          startedAt: null,
+          finishedAt: new Date().toISOString()
+        };
+        window.AXIOM_ENGINE_STATE = state;
+        window.dispatchEvent(new CustomEvent("axiom:engine-failed", { detail: state }));
+      });
   </script>
   <script src="config.js"></script>
   <script src="app.js"></script>

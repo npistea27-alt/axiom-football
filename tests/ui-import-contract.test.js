@@ -8,6 +8,7 @@ const matchReport = readFileSync("engine/match-report.js", "utf8");
 const sw = readFileSync("sw.js", "utf8");
 const css = readFileSync("styles.css", "utf8");
 const manualImport = readFileSync("engine/manual-import.js", "utf8");
+const bootstrap = readFileSync("engine/bootstrap.js", "utf8");
 
 const REQUIRED_IDS = [
   "historical-import-form",
@@ -46,13 +47,13 @@ test("la interfaz incluye vista previa, confirmación, cancelación e integridad
 });
 
 test("la PWA carga el motor de importación, el almacén y los mercados", () => {
-  assert.match(html, /\.\/engine\/manual-import\.js/);
-  assert.match(html, /\.\/engine\/dataset-store\.js/);
-  assert.match(html, /\.\/engine\/market-catalog\.js/);
-  assert.match(html, /\.\/engine\/family-validation\.js/);
-  assert.match(html, /window\.AXIOM_IMPORT = \{/);
-  assert.match(html, /window\.AXIOM_VALIDATION = \{/);
-  assert.match(html, /window\.AXIOM_MARKETS = \{/);
+  assert.match(bootstrap, /specifier:\s*"\.\/manual-import\.js"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/dataset-store\.js"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/market-catalog\.js"/);
+  assert.match(bootstrap, /specifier:\s*"\.\/family-validation\.js"/);
+  assert.match(bootstrap, /AXIOM_IMPORT: \{/);
+  assert.match(bootstrap, /AXIOM_VALIDATION: \{/);
+  assert.match(bootstrap, /AXIOM_MARKETS: \{/);
 });
 
 test("app.js conecta la evaluación por familias y la validación walk-forward", () => {
@@ -143,8 +144,8 @@ test("las reglas de aprobación usan las fórmulas con devolución", () => {
 });
 
 test("la interfaz no reimplementa la fórmula del valor esperado", () => {
-  assert.match(html, /import \{[^}]*expectedValue, fairOdds[^}]*\} from "\.\/engine\/market-models\.js"/);
-  assert.match(html, /window\.AXIOM_MARKETS = \{[^}]*expectedValue, fairOdds[^}]*\}/);
+  assert.match(bootstrap, /specifier:\s*"\.\/market-models\.js"/);
+  assert.match(bootstrap, /AXIOM_MARKETS:[\s\S]*?expectedValue:\s*models\.expectedValue[\s\S]*?fairOdds:\s*models\.fairOdds/);
   assert.match(app, /engine\.expectedValue\(probability, odds, push\)/);
   assert.doesNotMatch(app, /probability \* odds - 1/);
 });
@@ -159,8 +160,8 @@ test("el informe de partido usa el motor existente y se declara no validado", ()
   assert.match(html, /id="match-report-form"/);
   assert.match(html, /id="match-report-output"/);
   assert.match(html, /id="report-teams"/);
-  assert.match(html, /import \{ buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS \} from "\.\/engine\/match-report\.js"/);
-  assert.match(html, /window\.AXIOM_REPORT = \{ buildMatchReport, DATA_ORIGIN_LABELS, MODEL_STATUS \}/);
+  assert.match(bootstrap, /specifier:\s*"\.\/match-report\.js"/);
+  assert.match(bootstrap, /AXIOM_REPORT:[\s\S]*?buildMatchReport:\s*report\.buildMatchReport[\s\S]*?MODEL_STATUS:\s*report\.MODEL_STATUS/);
   assert.match(app, /reportApi\.buildMatchReport\(\{/);
   assert.match(app, /Modelo <b>NO VALIDADO<\/b>/);
   assert.doesNotMatch(app, /probabilidad garantizada|beneficio garantizado/i);
@@ -186,12 +187,12 @@ test("el informe ofrece copia con trazabilidad y el shell precarga el exportador
   assert.match(app, /navigator\.clipboard\.writeText/);
   assert.match(app, /axiom-informe-\$\{day\}\.md/, "si no hay portapapeles debe descargar el informe");
   assert.match(sw, /report-export\.js/, "el service worker debe precargar el exportador");
-  assert.match(html, /reportToMarkdown/, "index.html debe exponer el exportador");
+  assert.match(bootstrap, /reportToMarkdown:\s*exportReport\.reportToMarkdown/, "el arranque debe exponer el exportador");
 });
 
 test("la interfaz, el Markdown y el Historial comparten la etiqueta de alcance", () => {
-  assert.match(html, /import \{ reportScopeLabel, reportToMarkdown \} from "\.\/engine\/report-export\.js"/);
-  assert.match(html, /window\.AXIOM_REPORT_EXPORT = \{ reportScopeLabel, reportToMarkdown \}/);
+  assert.match(bootstrap, /specifier:\s*"\.\/report-export\.js"/);
+  assert.match(bootstrap, /AXIOM_REPORT_EXPORT:[\s\S]*?reportScopeLabel:\s*exportReport\.reportScopeLabel[\s\S]*?reportToMarkdown:\s*exportReport\.reportToMarkdown/);
   assert.match(app, /exportApi\.reportScopeLabel\(report, \{ leagueLabel: leagueName \}\)/);
   assert.match(app, /competition: lastMatchReport\.competition/, "el registro guarda la misma etiqueta");
   assert.doesNotMatch(app, /"Todas las competiciones";/, "la interfaz no puede inventar el alcance");
@@ -203,7 +204,7 @@ test("el informe se puede guardar y aparece en el Historial", () => {
   assert.match(app, /data-report-action="save"/);
   assert.match(html, /id="report-log-list"/);
   assert.match(html, /id="h-reports"/);
-  assert.match(html, /window\.AXIOM_REPORT_LOG = \{ appendSnapshot, snapshotFromReport, summarizeSnapshots \}/);
+  assert.match(bootstrap, /AXIOM_REPORT_LOG:[\s\S]*?appendSnapshot:\s*log\.appendSnapshot[\s\S]*?snapshotFromReport:\s*log\.snapshotFromReport/);
   assert.match(app, /axiom-football-report-log-v1/);
   assert.match(app, /function saveMatchReport\(/);
   assert.match(app, /function renderReportLog\(/);
@@ -235,7 +236,7 @@ test("el informe se limpia antes de recalcular y avisa de lo que falta", () => {
   assert.match(app, /lastMatchReport = null;/, "un informe limpiado no se puede guardar por error");
   assert.match(app, /reportRequestProblems\(\{/, "se validan los datos antes de calcular");
   assert.match(app, /summarizeReportProblems\(problems\)/, "se muestra qué falta, campo por campo");
-  assert.match(html, /window\.AXIOM_REPORT_REQUEST = \{ kickoffPartsInZone, localFixtureCandidates, reportRequestProblems, summarizeReportProblems \}/);
+  assert.match(bootstrap, /AXIOM_REPORT_REQUEST:[\s\S]*?kickoffPartsInZone:\s*request\.kickoffPartsInZone[\s\S]*?summarizeReportProblems:\s*request\.summarizeReportProblems/);
   assert.match(sw, /\.\/engine\/report-request\.js/, "el módulo nuevo entra en el shell precargado");
 });
 

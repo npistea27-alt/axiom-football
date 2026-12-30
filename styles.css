@@ -244,3 +244,76 @@
     scroll-snap-align: center;
   }
 }
+
+.engine-notice {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 13px;
+  margin-bottom: 16px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.engine-notice.danger {
+  background: #2a1414;
+  border: 1px solid #6d2b2b;
+  color: #f3dede;
+}
+
+.engine-notice.warning {
+  background: #2a2412;
+  border: 1px solid #6d5a2b;
+  color: #f3ecde;
+}
+
+.engine-notice b {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.engine-notice p {
+  margin: 0 0 8px;
+}
+
+.engine-notice-body {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.engine-failures {
+  margin: 8px 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+}
+
+.engine-failures code {
+  color: inherit;
+  opacity: 0.85;
+  word-break: break-word;
+}
+
+.engine-diagnostic summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.engine-diagnostic ul {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+
+.engine-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.engine-actions .secondary-btn {
+  margin-top: 0;
+}

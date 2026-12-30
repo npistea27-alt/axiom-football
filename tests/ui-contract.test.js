@@ -11,6 +11,9 @@ const html = read("index.html");
 const app = read("app.js");
 const styles = read("styles.css");
 const sw = read("sw.js");
+const bootstrap = read("engine/bootstrap.js");
+/** El arranque del motor vive en engine/bootstrap.js; index.html solo lo invoca. */
+const engine = `${html}\n${bootstrap}`;
 
 /** Elementos creados en tiempo de ejecución por app.js. */
 const DYNAMIC_IDS = new Set(["log-analysis-btn"]);
@@ -28,23 +31,32 @@ test("todo selector $('#id') de app.js existe en index.html", () => {
   assert.deepEqual(missing, [], `ids referenciados por app.js pero ausentes en el HTML: ${missing.join(", ")}`);
 });
 
-test("los módulos importados por index.html existen en disco", () => {
-  const imports = [...html.matchAll(/import\s*\{[^}]*\}\s*from\s*"\.\/([^"]+)"/g)].map((match) => match[1]);
-  assert.ok(imports.length >= 5, "se esperaban al menos 5 imports en el bootstrap de la PWA");
-  const missing = imports.filter((relativePath) => !existsSync(join(ROOT, relativePath)));
+test("los módulos importados por el arranque existen en disco", () => {
+  const imports = [...bootstrap.matchAll(/specifier:\s*"(\.\/[^"]+)"/g)].map((match) => match[1]);
+  assert.ok(imports.length >= 5, "se esperaban al menos 5 módulos en el arranque del motor");
+  const missing = imports.filter((relativePath) => !existsSync(join(ROOT, "engine", relativePath)));
   assert.deepEqual(missing, []);
 });
 
 test("index.html expone el motor manual y la muestra mínima a app.js", () => {
-  assert.match(html, /import\s*\{\s*runManualAnalysis\s*\}\s*from\s*"\.\/engine\/manual-model\.js"/);
-  assert.match(html, /MIN_SAMPLE_MATCHES/);
-  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*runManualAnalysis/);
+  assert.match(bootstrap, /specifier:\s*"\.\/manual-model\.js"/);
+  assert.match(engine, /MIN_SAMPLE_MATCHES/);
+  assert.match(bootstrap, /AXIOM_ANALYTICS:\s*\{[\s\S]*?runManualAnalysis:\s*manual\.runManualAnalysis/);
 });
 
 test("app.js delega el cálculo manual en el motor y no mantiene una rejilla propia", () => {
   assert.match(app, /engine\.runManualAnalysis\(/);
   assert.doesNotMatch(app, /Array\.from\(\{length:9\}/, "la rejilla 0..8 sin renormalizar no debe volver");
   assert.doesNotMatch(app, /function poissonProb\(/, "poissonProb debe vivir en engine/manual-model.js");
+});
+
+test("el precache no repite recursos ni se cae entero por uno solo", () => {
+  const block = sw.match(/const CORE = \[([\s\S]*?)\];/);
+  assert.ok(block, "no se encontró la lista CORE en sw.js");
+  const entries = [...block[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  const duplicates = entries.filter((entry, index) => entries.indexOf(entry) !== index);
+  assert.deepEqual(duplicates, [], "Cache.addAll rechaza peticiones repetidas y tumba el install");
+  assert.doesNotMatch(sw, /cache\.addAll\(/, "un recurso caído no debe romper todo el precache");
 });
 
 test("los recursos precargados por el service worker existen", () => {
@@ -90,8 +102,8 @@ test("la navegación usa pushState y responde a popstate", () => {
 });
 
 test("el panel de métricas delega en un módulo puro y probado", () => {
-  assert.match(html, /import\s*\{\s*summarizeDashboardMetrics\s*\}\s*from\s*"\.\/engine\/dashboard-metrics\.js"/);
-  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*summarizeDashboardMetrics/);
+  assert.match(bootstrap, /specifier:\s*"\.\/dashboard-metrics\.js"/);
+  assert.match(bootstrap, /AXIOM_ANALYTICS:[\s\S]*?summarizeDashboardMetrics:\s*dashboard\.summarizeDashboardMetrics/);
   assert.match(app, /engine\.summarizeDashboardMetrics\(/);
   assert.match(sw, /"\.\/engine\/dashboard-metrics\.js"/);
   assert.ok(existsSync(join(ROOT, "tests/dashboard-metrics.test.js")));
@@ -101,8 +113,8 @@ test("el comparador manual de cuotas está conectado al motor", () => {
   assert.match(html, /id="odds-input"/);
   assert.match(html, /id="odds-compare-btn"/);
   assert.match(html, /id="odds-output"/);
-  assert.match(html, /import\s*\{\s*compareOdds,\s*parseOddsLines\s*\}\s*from\s*"\.\/engine\/odds-comparison\.js"/);
-  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*compareOdds/);
+  assert.match(bootstrap, /specifier:\s*"\.\/odds-comparison\.js"/);
+  assert.match(bootstrap, /AXIOM_ANALYTICS:[\s\S]*?compareOdds:\s*odds\.compareOdds/);
   assert.match(app, /analytics\.compareOdds\(/);
   assert.match(app, /analytics\.parseOddsLines\(/);
   assert.match(sw, /"\.\/engine\/odds-comparison\.js"/);
@@ -110,8 +122,8 @@ test("el comparador manual de cuotas está conectado al motor", () => {
 });
 
 test("el análisis de partidos ajusta por fuerza del rival", () => {
-  assert.match(html, /import\s*\{\s*attachOpponentStrength,\s*computeTeamRatings\s*\}\s*from\s*"\.\/engine\/team-strength\.js"/);
-  assert.match(html, /window\.AXIOM_ANALYTICS\s*=\s*\{[^}]*computeTeamRatings/);
+  assert.match(bootstrap, /specifier:\s*"\.\/team-strength\.js"/);
+  assert.match(bootstrap, /AXIOM_ANALYTICS:[\s\S]*?computeTeamRatings:\s*strength\.computeTeamRatings/);
   assert.match(app, /analytics\.computeTeamRatings\(/);
   assert.match(app, /analytics\.attachOpponentStrength\(/);
   assert.match(sw, /"\.\/engine\/team-strength\.js"/);
@@ -134,7 +146,7 @@ test("el informe exige fecha y desambigua equipos con nombre repetido", () => {
   assert.match(app, /function resolveTeamCandidates/);
   assert.match(app, /coincide con varios equipos/, "un nombre ambiguo no puede resolverse al azar");
   assert.match(app, /probabilities\?\.\[/, "las cuotas no deben romper con mercados bloqueados");
-  assert.match(html, /window\.AXIOM_LEAGUES = \{ LEAGUE_NAMES, SUPPORTED_LEAGUES, leagueLabel \}/);
+  assert.match(bootstrap, /AXIOM_LEAGUES:[\s\S]*?LEAGUE_NAMES:\s*validation\.LEAGUE_NAMES[\s\S]*?leagueLabel:\s*validation\.leagueLabel/);
   assert.match(app, /leagueName\(group\.leagueId\)/, "el historial debe mostrar el nombre de la competición");
 });
 

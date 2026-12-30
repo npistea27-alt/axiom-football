@@ -183,3 +183,33 @@
 - «Cobertura del calendario» mide solo las próximas 24 h de la fuente deportiva.
   Los históricos importados se cuentan en Sistema (`historical-summary`): no
   mezclar ambos números en la misma etiqueta.
+
+## Arranque del motor (R1)
+
+- El bootstrap vive en `engine/bootstrap.js`, no en un `<script type="module">`
+  estático de `index.html`. Un módulo estático rechazado no aparece ni en
+  consola: la app quedaba navegable pero sin motor y sin explicación.
+- `bootEngine()` carga cada módulo por separado, publica `window.AXIOM_ENGINE_STATE`
+  (`loading` / `ready` / `failed`, con `failures: [{ module, label, reason }]`) y
+  emite `axiom:engine-loading`, `axiom:engine-ready` y `axiom:engine-failed`
+  (más los eventos heredados `axiom:analytics-ready` y `axiom:history-ready`).
+- Si falta un módulo **no se publica ningún espacio de nombres a medias**:
+  `AXIOM_ANALYTICS` y compañía solo existen cuando la carga es completa.
+- `describeEngineError` reduce el mensaje a «módulo + motivo»: nunca URL
+  absolutas, parámetros de consulta ni stack.
+- `app.js` pinta `#engine-notice` (visible en todas las vistas), con lista de
+  módulos caídos, diagnóstico plegable y «Reintentar carga»
+  (`window.AXIOM_ENGINE_RETRY`). El reintento reimporta
+  `engine/bootstrap.js?retry=N` para no reutilizar el módulo fallido en caché.
+- Mientras carga no hay aviso de error; a los 12 s sin estado se avisa igual
+  (el arranque pudo no ejecutarse nunca). Pruebas en
+  `tests/engine-bootstrap.test.js`.
+
+## Service worker
+
+- `CORE` no puede repetir rutas: `Cache.addAll()` rechaza peticiones duplicadas
+  y **el install falla entero** (la PWA se queda sin worker y sin offline, sin
+  ningún error visible). Regresión cubierta en `tests/ui-contract.test.js`.
+- El install usa `cache.add()` por entrada con `Promise.allSettled`: un recurso
+  caído degrada el precache, no lo tumba.
+- El registro en `app.js` avisa por `console.warn` si falla; antes se silenciaba.

@@ -1,4 +1,4 @@
-const CACHE = "axiom-football-shell-v24";
+const CACHE = "axiom-football-shell-v27";
 const CORE = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const CORE = [
   "./config.js",
   "./app.js",
   "./pwa-analytics.js",
+  "./engine/bootstrap.js",
   "./engine/match-analysis.js",
   "./engine/manual-model.js",
   "./engine/dashboard-metrics.js",
@@ -36,10 +37,10 @@ const CORE = [
   "./manifest.webmanifest",
   "./assets/icon.svg",
   "./assets/icon-180.png",
+  "./assets/favicon.ico",
   "./assets/icon-192.png",
   "./assets/icon-512.png",
   "./assets/logo.svg",
-  "./assets/icon.svg",
   "./assets/ball-mark.svg"
 ];
 
@@ -47,7 +48,10 @@ const NETWORK_FIRST_EXT = /\.(?:html|js|css|webmanifest)$/i;
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(CORE)));
+  // addAll aborta la instalación entera si un solo recurso falla o se repite.
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => Promise.allSettled(CORE.map((entry) => cache.add(entry))))
+  );
 });
 
 self.addEventListener("activate", (event) => {
