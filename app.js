@@ -296,7 +296,7 @@ function saveMatchReport() {
     setMatchReportStatus("Genera un informe antes de guardarlo.", "warning");
     return;
   }
-  const snapshot = logApi.snapshotFromReport(lastMatchReport.report, {
+  const snapshot = logApi.snapshotFromReport(reportWithSelection(lastMatchReport.report), {
     competition: lastMatchReport.competition
   });
   const next = logApi.appendSnapshot(readReportLog(), snapshot);
@@ -1562,6 +1562,106 @@ function traceabilityBlock(report) {
 
 let lastMatchReport = null;
 
+const MARKET_SELECTION_KEY = "axiom.marketSelection";
+
+function readMarketSelection() {
+  try {
+    const raw = localStorage.getItem(MARKET_SELECTION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeMarketSelection(selection) {
+  try {
+    localStorage.setItem(MARKET_SELECTION_KEY, JSON.stringify(selection ? [...selection] : { all: true }));
+  } catch {
+    // Sin almacenamiento la selección vive solo en memoria; no rompe el informe.
+  }
+}
+
+// `null` significa "todos": así los mercados nuevos entran por defecto.
+let marketSelection = readMarketSelection();
+
+function isMarketSelected(id) {
+  return marketSelection === null || marketSelection.has(String(id));
+}
+
+function marketIdsOf(report, { onlyAvailable = false } = {}) {
+  return (report?.families ?? []).flatMap((family) =>
+    family.markets.filter((market) => !onlyAvailable || market.available).map((market) => String(market.id))
+  );
+}
+
+function setMarketSelection(ids) {
+  marketSelection = ids === null ? null : new Set(ids.map(String));
+  writeMarketSelection(marketSelection);
+  if (lastMatchReport) renderMatchReport(lastMatchReport.report);
+}
+
+/** Copia del informe limitada a los mercados seleccionados (para guardar y exportar). */
+function reportWithSelection(report) {
+  if (!report || marketSelection === null) return report;
+  return {
+    ...report,
+    families: report.families
+      .map((family) => ({ ...family, markets: family.markets.filter((market) => isMarketSelected(market.id)) }))
+      .filter((family) => family.markets.length > 0)
+  };
+}
+
+function renderMarketSelector(report) {
+  const families = report?.families ?? [];
+  const total = families.reduce((acc, family) => acc + family.markets.length, 0);
+  if (!total) return "";
+  const selected = families.reduce((acc, family) => acc + family.markets.filter((market) => isMarketSelected(market.id)).length, 0);
+
+  const chips = families
+    .map((family) => {
+      const on = family.markets.every((market) => isMarketSelected(market.id));
+      return `<button type="button" class="market-chip${on ? " is-on" : ""}" data-market-family="${esc(family.id)}" aria-pressed="${on}">${esc(
+        family.label
+      )} · ${family.markets.length}</button>`;
+    })
+    .join("");
+
+  const list = families
+    .map(
+      (family) => `<fieldset class="market-selector-family">
+        <legend>${esc(family.label)}</legend>
+        ${family.markets
+          .map(
+            (market) => `<label class="market-selector-item${market.available ? "" : " is-missing"}">
+              <input type="checkbox" data-market-select="${esc(market.id)}" ${isMarketSelected(market.id) ? "checked" : ""}>
+              <span>${esc(market.label)}</span>
+              <span class="tag ${market.available ? "green" : "warning"}">${market.available ? "CON DATOS" : "SIN DATOS"}</span>
+            </label>`
+          )
+          .join("")}
+      </fieldset>`
+    )
+    .join("");
+
+  return `<section class="market-selector">
+    <div class="market-selector-head">
+      <div><b>Mercados a mostrar</b> <span class="subtle tiny">${selected} de ${total} seleccionados</span></div>
+      <div class="market-selector-actions">
+        <button type="button" class="secondary-btn small" data-market-bulk="all">Todos</button>
+        <button type="button" class="secondary-btn small" data-market-bulk="available">Solo con datos</button>
+        <button type="button" class="secondary-btn small" data-market-bulk="none">Ninguno</button>
+      </div>
+    </div>
+    <div class="market-selector-chips">${chips}</div>
+    <details class="market-selector-details">
+      <summary>Elegir mercado por mercado</summary>
+      <div class="market-selector-list">${list}</div>
+    </details>
+  </section>`;
+}
+
 function setMatchReportStatus(message, tone = "") {
   const status = $("#match-report-status");
   if (!status) return;
@@ -1575,7 +1675,7 @@ async function copyMatchReport() {
     setMatchReportStatus("Genera un informe antes de copiarlo.", "warning");
     return;
   }
-  const markdown = exportApi.reportToMarkdown(lastMatchReport.report, {
+  const markdown = exportApi.reportToMarkdown(reportWithSelection(lastMatchReport.report), {
     competition: lastMatchReport.competition
   });
   try {
@@ -1614,6 +1714,8 @@ function renderMatchReport(report) {
   const referenceLabel = reference.zoneLabel ? `${reference.zoneLabel} · ${reference.utcLabel}` : reference.utcLabel;
 
   const families = report.families
+    .map((family) => ({ ...family, markets: family.markets.filter((market) => isMarketSelected(market.id)) }))
+    .filter((family) => family.markets.length > 0)
     .map((family) => {
       const availableMarkets = family.markets.filter((market) => market.available);
       const insufficientMarkets = family.markets.filter((market) => !market.available);
@@ -1661,7 +1763,8 @@ function renderMatchReport(report) {
       ${reportTeamCard(report.teams.away, "visitante")}
     </div>
     <p class="report-h2h">Enfrentamientos registrados: <b>${h2h.matches}</b> · ${h2h.homeWins} victorias del local · ${h2h.draws} empates · ${h2h.awayWins} del visitante.</p>
-    <div class="report-families">${families || '<p class="subtle">Sin mercados evaluables.</p>'}</div>
+    ${renderMarketSelector(report)}
+    <div class="report-families">${families || '<p class="subtle">Sin mercados seleccionados. Activa alguno en el selector de mercados.</p>'}</div>
     <p class="report-disclaimer">Modelo <b>NO VALIDADO</b>: las probabilidades son estimaciones del histórico disponible y ninguna selección es garantía de beneficio. Las cuotas las introduces tú; sin cuota verificable no hay valor calculable.</p>`;
 }
 
@@ -1677,6 +1780,37 @@ function reportMarketById(id) {
 $("#match-report-output")?.addEventListener("click", (event) => {
   if (event.target.closest("[data-report-action='copy']")) copyMatchReport();
   if (event.target.closest("[data-report-action='save']")) saveMatchReport();
+
+  const bulk = event.target.closest("[data-market-bulk]");
+  if (bulk && lastMatchReport) {
+    const mode = bulk.dataset.marketBulk;
+    if (mode === "all") setMarketSelection(null);
+    else if (mode === "available") setMarketSelection(marketIdsOf(lastMatchReport.report, { onlyAvailable: true }));
+    else setMarketSelection([]);
+    return;
+  }
+
+  const chip = event.target.closest("[data-market-family]");
+  if (chip && lastMatchReport) {
+    const family = lastMatchReport.report.families.find((candidate) => String(candidate.id) === chip.dataset.marketFamily);
+    if (!family) return;
+    const ids = new Set(marketSelection === null ? marketIdsOf(lastMatchReport.report) : marketSelection);
+    const allOn = family.markets.every((market) => ids.has(String(market.id)));
+    for (const market of family.markets) {
+      if (allOn) ids.delete(String(market.id));
+      else ids.add(String(market.id));
+    }
+    setMarketSelection([...ids]);
+  }
+});
+
+$("#match-report-output")?.addEventListener("change", (event) => {
+  const input = event.target.closest("[data-market-select]");
+  if (!input || !lastMatchReport) return;
+  const ids = new Set(marketSelection === null ? marketIdsOf(lastMatchReport.report) : marketSelection);
+  if (input.checked) ids.add(String(input.dataset.marketSelect));
+  else ids.delete(String(input.dataset.marketSelect));
+  setMarketSelection([...ids]);
 });
 
 /**
@@ -1844,30 +1978,21 @@ function resolveTeamId(value, dataset) {
 }
 
 /**
- * Resuelve un equipo por ID o nombre. Un nombre repetido en dos IDs distintos
- * es ambiguo: se devuelven los candidatos en vez de elegir uno al azar.
+ * Resuelve un equipo por ID o nombre con `engine/team-resolver.js`: tolera
+ * tildes, mayúsculas, abreviaturas y nombres incompletos. Un nombre que
+ * coincide con dos IDs distintos es ambiguo y devuelve los candidatos en vez
+ * de elegir uno al azar.
  */
+let warnedMissingTeamResolver = false;
+
 function resolveTeamCandidates(value, dataset) {
-  const text = String(value ?? "").trim();
-  if (!text) return { id: null, candidates: [], reason: "empty" };
-
-  const numeric = Number(text);
-  if (Number.isFinite(numeric) && numeric > 0) {
-    const known = dataset.some(
-      (record) => Number(record.homeTeamId) === numeric || Number(record.awayTeamId) === numeric
-    );
-    return { id: numeric, candidates: [{ id: numeric, name: `ID ${numeric}` }], reason: known ? "id" : "unknown-id" };
+  const resolver = window.AXIOM_TEAMS;
+  if (resolver && typeof resolver.resolveTeam === "function") return resolver.resolveTeam(value, dataset);
+  if (!warnedMissingTeamResolver) {
+    warnedMissingTeamResolver = true;
+    console.warn("AXIOM: engine/team-resolver.js no está disponible; la búsqueda de equipos se degrada.");
   }
-
-  const lowered = text.toLowerCase();
-  const found = new Map();
-  for (const record of dataset) {
-    if (String(record.homeTeamName ?? "").toLowerCase() === lowered) found.set(Number(record.homeTeamId), record.homeTeamName);
-    if (String(record.awayTeamName ?? "").toLowerCase() === lowered) found.set(Number(record.awayTeamId), record.awayTeamName);
-  }
-  const candidates = [...found].map(([id, name]) => ({ id, name }));
-  if (candidates.length === 0) return { id: null, candidates, reason: "not-found" };
-  return { id: candidates[0].id, candidates, reason: candidates.length > 1 ? "ambiguous" : "name" };
+  return { id: null, candidates: [], suggestions: [], reason: "not-found" };
 }
 
 /** Mensaje para un equipo que no se puede resolver sin ambigüedad. */
@@ -1875,6 +2000,13 @@ function teamResolutionMessage(label, resolution) {
   if (resolution.reason === "ambiguous") {
     const options = resolution.candidates.map((candidate) => `${candidate.name} (ID ${candidate.id})`).join(", ");
     return `El ${label} coincide con varios equipos: ${options}. Escribe el ID numérico para desambiguar.`;
+  }
+  if (resolution.reason === "unknown-id") {
+    return `El ID indicado para el ${label} no existe en los históricos importados.`;
+  }
+  const suggestions = (resolution.suggestions || []).map((candidate) => candidate.name);
+  if (suggestions.length) {
+    return `No se encontró el ${label} en los históricos. ¿Quisiste decir: ${suggestions.join(", ")}?`;
   }
   return `No se encontró el ${label} en los históricos (usa un nombre de la lista o su ID).`;
 }

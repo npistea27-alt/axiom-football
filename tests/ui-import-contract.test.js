@@ -183,7 +183,8 @@ test("el motor de informes delega la evaluación en el catálogo de mercados", (
 test("el informe ofrece copia con trazabilidad y el shell precarga el exportador", () => {
   assert.match(app, /data-report-action="copy"/, "el botón de copiar debe existir en el informe");
   assert.match(app, /AXIOM_REPORT_EXPORT/);
-  assert.match(app, /reportToMarkdown\(lastMatchReport\.report/);
+  assert.match(app, /reportToMarkdown\(reportWithSelection\(lastMatchReport\.report\)/, "la copia respeta los mercados seleccionados");
+  assert.match(app, /snapshotFromReport\(reportWithSelection\(lastMatchReport\.report\)/, "el guardado respeta los mercados seleccionados");
   assert.match(app, /navigator\.clipboard\.writeText/);
   assert.match(app, /axiom-informe-\$\{day\}\.md/, "si no hay portapapeles debe descargar el informe");
   assert.match(sw, /report-export\.js/, "el service worker debe precargar el exportador");

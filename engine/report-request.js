@@ -117,9 +117,12 @@ export function reportRequestProblems({ datasetSize = 0, home = {}, away = {}, k
       return;
     }
     if (reason === "not-found" || resolution?.id == null) {
+      const suggestions = (resolution?.suggestions || []).map((candidate) => candidate.name);
       problems.push({
         field,
-        message: `No se encontró el ${label} en los históricos (usa un nombre de la lista o su ID).`
+        message: suggestions.length
+          ? `No se encontró el ${label} en los históricos. ¿Quisiste decir: ${suggestions.join(", ")}?`
+          : `No se encontró el ${label} en los históricos (usa un nombre de la lista o su ID).`
       });
     }
   };

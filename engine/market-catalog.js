@@ -7,7 +7,7 @@
  * fabrica una probabilidad a partir de otra familia.
  */
 
-import { predictMatchDixonColes } from "./dixon-coles.js";
+import { handicapFromMatrix, predictMatchDixonColes, teamGoalsFromMatrix, totalFromMatrix } from "./dixon-coles.js";
 import { getMatchHistoryInputs } from "./historical-store.js";
 import { statsCoverage } from "./match-stats-schema.js";
 import {
@@ -21,8 +21,10 @@ import {
   negativeBinomialDistribution,
   overUnder,
   poissonDistribution,
+  recencyWeight,
   resolveCardSettlement,
   settleCards,
+  shrinkMean,
   teamStatRates,
   threeWayFromCounts
 } from "./market-models.js";
@@ -292,8 +294,42 @@ function resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate
 
   const markets = [
     marketEntry({ id: "result_1x2", family: "RESULT", label: "Resultado final (1X2)", probabilities: threeWay, sample, model: "DIXON_COLES", confidence }),
-    marketEntry({ id: "result_double_chance", family: "RESULT", label: "Doble oportunidad", probabilities: doubleChance, sample, model: "DIXON_COLES", confidence, exclusive: false })
+    marketEntry({ id: "result_double_chance", family: "RESULT", label: "Doble oportunidad", probabilities: doubleChance, sample, model: "DIXON_COLES", confidence, exclusive: false }),
+    // Empate no acción: el empate devuelve la apuesta, así que va como `push`
+    // y no como selección (win + push = 1 en cada selección).
+    marketEntry({
+      id: "result_dnb",
+      family: "RESULT",
+      label: "Empate no acción",
+      probabilities: [
+        { label: "Local", probability: p.homeWin, push: p.draw },
+        { label: "Visitante", probability: p.awayWin, push: p.draw }
+      ],
+      sample,
+      model: "DIXON_COLES",
+      confidence,
+      push: p.draw
+    })
   ];
+
+  for (const line of [0.5, 1.5, 3.5, 4.5]) {
+    const over = totalFromMatrix(prediction.matrix, line).win;
+    markets.push(
+      marketEntry({
+        id: `result_ou_${String(line).replace(".", "")}`,
+        family: "RESULT",
+        label: `Goles totales ${line}`,
+        line,
+        sample,
+        model: "DIXON_COLES",
+        confidence,
+        probabilities: [
+          { label: `Más de ${line}`, probability: over },
+          { label: `Menos de ${line}`, probability: 1 - over }
+        ]
+      })
+    );
+  }
 
   if (Number.isFinite(p.over25)) {
     markets.push(
@@ -329,7 +365,142 @@ function resultFamily({ dataset, homeTeamId, awayTeamId, leagueId, referenceDate
     );
   }
 
+  // Hándicap asiático de goles: `line` se suma al local. En líneas enteras el
+  // empate exacto devuelve la apuesta y se informa como `push`, no como selección.
+  for (const line of [-1.5, -1, -0.5, 0.5, 1, 1.5]) {
+    const home = handicapFromMatrix(prediction.matrix, line);
+    const awayWin = Math.max(0, 1 - home.win - home.push);
+    markets.push(
+      marketEntry({
+        id: `result_ah_${String(line).replace(".", "_").replace("-", "m")}`,
+        family: "RESULT",
+        label: `Hándicap de goles ${line > 0 ? "+" : ""}${line}`,
+        line,
+        sample,
+        model: "DIXON_COLES",
+        confidence,
+        push: home.push,
+        probabilities: [
+          { label: `Local ${line > 0 ? "+" : ""}${line}`, probability: home.win },
+          { label: `Visitante ${-line > 0 ? "+" : ""}${-line}`, probability: awayWin }
+        ]
+      })
+    );
+  }
+
+  // Goles por equipo: se leen de los marginales de la misma matriz.
+  for (const [side, label] of [["home", "Local"], ["away", "Visitante"]]) {
+    for (const line of [0.5, 1.5]) {
+      const over = teamGoalsFromMatrix(prediction.matrix, side, line).win;
+      markets.push(
+        marketEntry({
+          id: `result_team_${side}_${String(line).replace(".", "")}`,
+          family: "RESULT",
+          label: `${label}: goles ${line}`,
+          line,
+          sample,
+          model: "DIXON_COLES",
+          confidence,
+          probabilities: [
+            { label: `${label} más de ${line}`, probability: over },
+            { label: `${label} menos de ${line}`, probability: 1 - over }
+          ]
+        })
+      );
+    }
+  }
+
+  markets.push(...halvesGoalMarkets({ dataset, homeTeamId, awayTeamId, referenceDate, confidence }));
+
   return familyBlock({ family: "RESULT", label: "Resultado y goles", coverage: sample, markets });
+}
+
+/**
+ * Goles por mitad. Necesita el marcador al descanso (`homeGoalsHT`/`awayGoalsHT`);
+ * sin él la familia se abstiene en vez de repartir los goles a partes iguales.
+ * Cada media se modela como Poisson con la misma estructura ataque × defensa
+ * que Dixon-Coles, estimada solo con partidos anteriores al kickoff.
+ */
+function halvesGoalMarkets({ dataset = [], homeTeamId, awayTeamId, referenceDate, confidence }) {
+  const referenceMs = new Date(referenceDate).getTime();
+  const before = (teamId) =>
+    (Array.isArray(dataset) ? dataset : []).filter((record) => {
+      const time = new Date(record?.date).getTime();
+      if (!Number.isFinite(time) || !Number.isFinite(referenceMs) || time >= referenceMs) return false;
+      return Number(record.homeTeamId) === Number(teamId) || Number(record.awayTeamId) === Number(teamId);
+    });
+  const homeMatches = before(homeTeamId);
+  const awayMatches = before(awayTeamId);
+  const played = [...homeMatches, ...awayMatches].filter(
+    (record) => Number.isFinite(record?.homeGoalsHT) && Number.isFinite(record?.awayGoalsHT)
+  );
+  if (played.length < MIN_MARKET_SAMPLE) return [];
+
+  const weightOf = (record) => {
+    const time = new Date(record?.date).getTime();
+    return Number.isFinite(time) && Number.isFinite(referenceMs) ? recencyWeight(time, referenceMs, 365) : 1;
+  };
+  const halfGoals = (record, teamId, half) => {
+    const isHome = Number(record.homeTeamId) === Number(teamId);
+    const ht = isHome ? record.homeGoalsHT : record.awayGoalsHT;
+    if (half === "first") return ht;
+    const ft = isHome ? record.homeGoals : record.awayGoals;
+    return Number.isFinite(ft) ? ft - ht : null;
+  };
+  const ratesFor = (matches, teamId, half) => {
+    const prior = half === "first" ? priorFirst : priorSecond;
+    const scored = matches.map((record) => halfGoals(record, teamId, half));
+    const conceded = matches.map((record) => halfGoals(record, Number(record.homeTeamId) === Number(teamId) ? record.awayTeamId : record.homeTeamId, half));
+    const weights = matches.map(weightOf);
+    return {
+      scored: shrinkMean({ values: scored, weights, prior, strength: 4 }).mean,
+      conceded: shrinkMean({ values: conceded, weights, prior, strength: 4 }).mean,
+      matches: matches.length
+    };
+  };
+
+  const leagueFirst = played.map((record) => (record.homeGoalsHT + record.awayGoalsHT) / 2);
+  const leagueSecond = played
+    .map((record) => ((record.homeGoals + record.awayGoals) - (record.homeGoalsHT + record.awayGoalsHT)) / 2)
+    .filter((value) => Number.isFinite(value));
+  const priorFirst = leagueFirst.reduce((a, b) => a + b, 0) / leagueFirst.length;
+  const priorSecond = leagueSecond.length ? leagueSecond.reduce((a, b) => a + b, 0) / leagueSecond.length : priorFirst;
+
+  const markets = [];
+  for (const half of ["first", "second"]) {
+    const prior = half === "first" ? priorFirst : priorSecond;
+    if (!Number.isFinite(prior) || prior <= 0) continue;
+    const home = ratesFor(homeMatches, homeTeamId, half);
+    const away = ratesFor(awayMatches, awayTeamId, half);
+    if (![home.scored, home.conceded, away.scored, away.conceded].every(Number.isFinite)) continue;
+
+    const lambdaHome = Math.max(0.02, Math.min(4, prior * (home.scored / prior) * (away.conceded / prior)));
+    const lambdaAway = Math.max(0.02, Math.min(4, prior * (away.scored / prior) * (home.conceded / prior)));
+    const pmf = poissonDistribution(lambdaHome + lambdaAway, 12);
+    const label = half === "first" ? "1ª parte" : "2ª parte";
+    const sample = { home: home.matches, away: away.matches, coverage: played.length / Math.max(1, homeMatches.length + awayMatches.length) };
+
+    for (const line of [0.5, 1.5]) {
+      const result = overUnder(pmf, line);
+      if (!result) continue;
+      markets.push(
+        marketEntry({
+          id: `result_${half === "first" ? "1h" : "2h"}_ou_${String(line).replace(".", "")}`,
+          family: "RESULT",
+          label: `Goles ${label} ${line}`,
+          line,
+          sample,
+          model: "POISSON_MITADES",
+          confidence,
+          probabilities: [
+            { label: `Más de ${line} en ${label}`, probability: result.over },
+            { label: `Menos de ${line} en ${label}`, probability: result.under }
+          ]
+        })
+      );
+    }
+  }
+  return markets;
 }
 
 function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, lines }) {
@@ -425,7 +596,9 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
   }
 
   const firstHalf = pairValues(records, (record, side) => record?.stats?.halves?.first?.[side]?.corners);
+  const secondHalf = pairValues(records, (record, side) => record?.stats?.halves?.second?.[side]?.corners);
   const halfDistribution = firstHalf.total.length >= MIN_MARKET_SAMPLE ? distributionFor(firstHalf.total, null) : null;
+  const secondHalfDistribution = secondHalf.total.length >= MIN_MARKET_SAMPLE ? distributionFor(secondHalf.total, null) : null;
   if (halfDistribution) {
     for (const line of lines.cornersFirstHalf) {
       markets.push(
@@ -441,6 +614,25 @@ function cornersFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate
         probabilities: null,
         sample,
         reason: "Datos insuficientes: no hay corners por mitad en los históricos.",
+        confidence
+      })
+    );
+  }
+  if (secondHalfDistribution) {
+    for (const line of lines.cornersFirstHalf) {
+      markets.push(
+        overUnderMarket({ id: `corners_2h_${line}`, family: "CORNERS", label: `Corners 2ª parte ${line}`, line, pmf: secondHalfDistribution.pmf, sample, model: secondHalfDistribution.type, confidence })
+      );
+    }
+  } else {
+    markets.push(
+      marketEntry({
+        id: "corners_2h",
+        family: "CORNERS",
+        label: "Corners 2ª parte",
+        probabilities: null,
+        sample,
+        reason: "Datos insuficientes: no hay corners de la 2ª parte en los históricos.",
         confidence
       })
     );
@@ -553,7 +745,9 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
   }
 
   const firstHalf = pairValues(records, (record, side) => settled(record?.stats?.halves?.first, side));
+  const secondHalf = pairValues(records, (record, side) => settled(record?.stats?.halves?.second, side));
   const halfDistribution = firstHalf.total.length >= MIN_MARKET_SAMPLE ? distributionFor(firstHalf.total, null) : null;
+  const secondHalfDistribution = secondHalf.total.length >= MIN_MARKET_SAMPLE ? distributionFor(secondHalf.total, null) : null;
   if (halfDistribution) {
     for (const line of lines.cardsFirstHalf) {
       markets.push(overUnderMarket({ id: `cards_1h_${line}`, family: "CARDS", label: `Tarjetas 1ª parte ${line} (${profile.label})`, line, pmf: halfDistribution.pmf, sample, model: halfDistribution.type, confidence, settlement: settlementMeta }));
@@ -568,6 +762,24 @@ function cardsFamily({ records, dataset, homeTeamId, awayTeamId, referenceDate, 
         sample,
         settlement: settlementMeta,
         reason: "Datos insuficientes: no hay tarjetas por mitad en los históricos.",
+        confidence
+      })
+    );
+  }
+  if (secondHalfDistribution) {
+    for (const line of lines.cardsFirstHalf) {
+      markets.push(overUnderMarket({ id: `cards_2h_${line}`, family: "CARDS", label: `Tarjetas 2ª parte ${line} (${profile.label})`, line, pmf: secondHalfDistribution.pmf, sample, model: secondHalfDistribution.type, confidence, settlement: settlementMeta }));
+    }
+  } else {
+    markets.push(
+      marketEntry({
+        id: "cards_2h",
+        family: "CARDS",
+        label: "Tarjetas 2ª parte",
+        probabilities: null,
+        sample,
+        settlement: settlementMeta,
+        reason: "Datos insuficientes: no hay tarjetas de la 2ª parte en los históricos.",
         confidence
       })
     );
