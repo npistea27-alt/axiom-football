@@ -162,3 +162,24 @@
   de una, y el informe exportado añade la columna «Ligas de la muestra». Con
   `leagueId` nulo el motor agrupa todas las competiciones del equipo: decirlo es
   obligatorio, no opcional.
+
+## Interfaz y PWA (auditoría funcional 1.0)
+
+- Los filtros de la vista Partidos (`#fixture-search`, `#competition-filter`)
+  deben aplicarse también a las tarjetas locales de `localFixtures()`, no solo
+  al calendario del Worker. `fixtureMatchesFilters` compara por nombre de liga
+  resuelto (`fixtureLeagueLabel`): las tarjetas locales traen `leagueId`, no
+  `league`, y filtrar por `league` las descartaba todas.
+- Un informe guardado es una foto: se abre en `#report-log-detail` con sus
+  mercados, probabilidad, cuota justa y manifiesto, sin recalcular. Se renderiza
+  en tarjetas (`.snapshot-market`), no en tabla, para que sea legible a 390 px.
+- Iconos instalables: `assets/icon-180.png` (apple-touch-icon),
+  `icon-192.png` y `icon-512.png` (manifest, 512 también maskable). Se generan
+  desde `assets/icon.svg` con Chromium headless; si cambia el SVG hay que
+  regenerarlos o iOS/Android mostrarán el icono antiguo.
+- La barra inferior móvil se desplaza en horizontal; `showView` hace
+  `scrollIntoView` de la pestaña activa para que un enlace directo a `#sistema`
+  no deje la pestaña fuera de pantalla.
+- «Cobertura del calendario» mide solo las próximas 24 h de la fuente deportiva.
+  Los históricos importados se cuentan en Sistema (`historical-summary`): no
+  mezclar ambos números en la misma etiqueta.
