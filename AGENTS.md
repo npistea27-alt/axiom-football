@@ -268,3 +268,19 @@
   y sin tildes.
 - La build de pruebas incluye `data/*.json` y el botón «Cargar paquetes
   incluidos»; `probeBundledPackages()` lo oculta cuando no hay `data/_manifest.json`.
+
+## Backtest walk-forward (validación fuera de muestra)
+
+- `npm run backtest` ejecuta `backtest/run.mjs` sobre el protocolo
+  `docs/BACKTEST_VALIDATION_PROTOCOL.md`: bloques de 28 días, historia solo
+  anterior al bloque y liquidación real de cada mercado.
+- Configuraciones congeladas en `backtest/configs/` (liga completa y por
+  temporada). No se ajustan parámetros mirando el bloque de prueba.
+- Artefactos en `artifacts/backtest/<run-id>/` (ignorado por Git): `manifest.json`
+  con SHA, huella del motor y checksums; `leakage-controls.json`;
+  `coverage.json`; `predictions.jsonl`; `metrics.json`; `report.md`.
+- El motor no se modifica: el backtest importa `buildMatchReport` en lectura.
+  Cualquier veredicto distinto de `NO_VALIDADO` exige criterio aprobado antes de
+  ver resultados y un nuevo bloque de prueba no utilizado.
+- Mercados no liquidables con la fuente actual: mitades de corners/tarjetas,
+  fueras de juego y jugadores. ROI/EV: `NO EVALUABLE` (sin cuotas históricas).
