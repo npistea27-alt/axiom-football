@@ -49,13 +49,23 @@ export const CSV_FIELD_ALIASES = Object.freeze({
   leagueId: ["leagueid", "liga", "league", "competicion", "league_id"],
   season: ["season", "temporada", "year", "anio", "temporada_ano"],
   date: ["date", "fecha", "kickoff", "fecha_partido", "fecha_hora"],
-  homeTeamId: ["hometeamid", "localid", "local", "home_id", "idlocal"],
-  awayTeamId: ["awayteamid", "visitanteid", "visitante", "away_id", "idvisitante"],
+  homeTeamId: ["hometeamid", "homeid", "home_id", "localid", "idlocal", "local"],
+  awayTeamId: ["awayteamid", "awayid", "away_id", "visitanteid", "idvisitante", "visitante"],
   homeGoals: ["homegoals", "goleslocal", "goles_local", "home_goals", "gl"],
   awayGoals: ["awaygoals", "golesvisitante", "goles_visitante", "away_goals", "gv"],
   status: ["status", "estado", "resultado_estado"],
   homeTeamName: ["hometeamname", "nombrelocal", "local_nombre", "home_name"],
   awayTeamName: ["awayteamname", "nombrevisitante", "visitante_nombre", "away_name"]
+});
+
+/**
+ * Cabeceras genéricas que pueden llevar el nombre del equipo. Solo se usan si
+ * la columna no quedó asignada a un ID: «Local» puede ser un ID o un nombre
+ * según el archivo, y elegir la interpretación incorrecta rompía el análisis.
+ */
+const GENERIC_TEAM_NAME_ALIASES = Object.freeze({
+  homeTeamName: ["local", "equipolocal", "casalocal", "home"],
+  awayTeamName: ["visitante", "equipovisitante", "casavisitante", "away"]
 });
 
 const DELIMITERS = [",", ";", "\t", "|"];
@@ -231,8 +241,21 @@ function resolveColumns(headers, headerMap = null) {
   }
 
   for (const [field, aliases] of Object.entries(CSV_FIELD_ALIASES)) {
-    const index = normalized.findIndex((header) => aliases.includes(header));
-    if (index >= 0) columns[field] = index;
+    // Prioridad del alias: si el archivo trae "Local" y "LocalId", gana "LocalId".
+    const alias = aliases.find((candidate) => normalized.includes(candidate));
+    if (alias) columns[field] = normalized.indexOf(alias);
+  }
+
+  // Una cabecera libre («Local» sin «LocalId») es el nombre del equipo, nunca el ID.
+  const used = new Set(Object.values(columns));
+  for (const [field, aliases] of Object.entries(GENERIC_TEAM_NAME_ALIASES)) {
+    if (columns[field] !== undefined) continue;
+    const alias = aliases.find((candidate) => normalized.includes(candidate) && !used.has(normalized.indexOf(candidate)));
+    if (alias) {
+      const index = normalized.indexOf(alias);
+      columns[field] = index;
+      used.add(index);
+    }
   }
   return columns;
 }
@@ -394,6 +417,17 @@ export async function buildImportPreview({
 
   const blockers = [];
   if (parseErrors.length > 0) blockers.push(...parseErrors);
+  // Un nombre de equipo en la columna del ID no se puede analizar: se explica
+  // qué columna añadir en vez de aceptar filas que luego no encuentran equipos.
+  const nameInIdColumn = rejected.filter((entry) =>
+    (entry.errors || []).some((message) => /no es un ID de equipo numérico/.test(message))
+  );
+  if (nameInIdColumn.length > 0) {
+    blockers.push(
+      `La columna de equipo contiene nombres, no IDs (${nameInIdColumn.length} fila(s)). ` +
+        "AXIOM necesita el ID numérico de cada equipo: añade columnas localId/visitanteId o importa una exportación de API-Football."
+    );
+  }
   if (conflictingDuplicates) blockers.push("Hay fixtureId repetidos con contenido distinto en el archivo.");
   if (accepted.length === 0 && (rejected.length > 0 || raw.length === 0)) {
     blockers.push("No hay registros aceptados para importar.");

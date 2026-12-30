@@ -10,25 +10,7 @@ export const FINISHED_STATUSES = new Set(["FT", "AET", "PEN"]);
 
 export const SUPPORTED_LEAGUES = new Set([2, 39, 140, 135, 78, 239, 61, 13, 11]);
 
-/** Nombres de las competiciones soportadas (mismos IDs que API-Football). */
-export const LEAGUE_NAMES = Object.freeze({
-  2: "Champions League",
-  39: "Premier League",
-  140: "LaLiga",
-  135: "Serie A",
-  78: "Bundesliga",
-  239: "Liga colombiana",
-  61: "Ligue 1",
-  13: "Copa Libertadores",
-  11: "Copa Sudamericana"
-});
-
-/** Etiqueta legible de una competición; nunca inventa un nombre. */
-export function leagueLabel(leagueId) {
-  const id = Number(leagueId);
-  if (!Number.isInteger(id) || id <= 0) return "Sin competición";
-  return LEAGUE_NAMES[id] ?? `Liga ${id}`;
-}
+export { LEAGUE_NAMES, leagueLabel } from "./leagues.js";
 
 /** Tope de cordura: un partido con más goles que esto es un dato corrupto. */
 export const MAX_GOALS = 15;
@@ -46,6 +28,18 @@ export function seasonWindow(season) {
     startMs: Date.UTC(season - 1, 6, 1),
     endMs: Date.UTC(season + 1, 6, 31, 23, 59, 59, 999)
   };
+}
+
+/**
+ * Un ID de equipo válido es un entero positivo. Se aceptan IDs numéricos en
+ * texto («123»), pero nunca nombres: un nombre en el campo del ID rompe la
+ * consulta por equipo y hacía que el análisis no encontrara a nadie.
+ */
+export function isTeamId(value) {
+  if (value === null || value === undefined) return false;
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) return false;
+  return Number(text) > 0;
 }
 
 export function validateHistoricalMatch(record) {
@@ -87,9 +81,13 @@ export function validateHistoricalMatch(record) {
 
   if (record.homeTeamId === undefined || record.homeTeamId === null || String(record.homeTeamId).trim() === "") {
     errors.push("homeTeamId faltante");
+  } else if (!isTeamId(record.homeTeamId)) {
+    errors.push(`homeTeamId no es un ID de equipo numérico («${String(record.homeTeamId).slice(0, 40)}»)`);
   }
   if (record.awayTeamId === undefined || record.awayTeamId === null || String(record.awayTeamId).trim() === "") {
     errors.push("awayTeamId faltante");
+  } else if (!isTeamId(record.awayTeamId)) {
+    errors.push(`awayTeamId no es un ID de equipo numérico («${String(record.awayTeamId).slice(0, 40)}»)`);
   }
   if (
     record.homeTeamId != null &&

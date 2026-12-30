@@ -39,19 +39,49 @@ export function editDistance(a, b) {
   return previous[right.length];
 }
 
-/** Índice de equipos presentes en el dataset, ordenado por nombre. */
+/**
+ * Un ID de equipo válido es un entero positivo. Un nombre de equipo escrito en
+ * el campo del ID no se convierte en equipo: se ignora, para no inventar
+ * identidades a partir de un archivo mal mapeado.
+ */
+export function teamIdOf(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) return null;
+  const numeric = Number(text);
+  return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+}
+
+/** Nombre visible de un equipo; si el histórico no lo trae, se identifica por su ID. */
+export function teamDisplayName(id, name) {
+  const clean = String(name ?? "").trim();
+  return clean || `Equipo ${id}`;
+}
+
+/**
+ * Índice de equipos presentes en el dataset, ordenado por nombre.
+ * Un equipo con ID pero sin nombre sigue siendo seleccionable como «Equipo <ID>»:
+ * antes desaparecía y el formulario decía que no existía ninguno.
+ */
 export function teamIndex(dataset) {
-  const teams = new Map();
+  const names = new Map();
   for (const record of Array.isArray(dataset) ? dataset : []) {
-    if (record?.homeTeamId != null && record.homeTeamName) {
-      teams.set(Number(record.homeTeamId), String(record.homeTeamName));
-    }
-    if (record?.awayTeamId != null && record.awayTeamName) {
-      teams.set(Number(record.awayTeamId), String(record.awayTeamName));
+    for (const [rawId, rawName] of [
+      [record?.homeTeamId, record?.homeTeamName],
+      [record?.awayTeamId, record?.awayTeamName]
+    ]) {
+      const id = teamIdOf(rawId);
+      if (id === null) continue;
+      const name = String(rawName ?? "").trim();
+      const current = names.get(id);
+      if (current === undefined || (!current && name)) names.set(id, name);
     }
   }
-  return [...teams]
-    .map(([id, name]) => ({ id, name, normalized: normalizeTeamText(name) }))
+  return [...names]
+    .map(([id, name]) => {
+      const display = teamDisplayName(id, name);
+      return { id, name: display, normalized: normalizeTeamText(display) };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

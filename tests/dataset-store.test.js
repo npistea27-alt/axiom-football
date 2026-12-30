@@ -107,3 +107,93 @@ test("un fallo de escritura se registra y se propaga", async () => {
   await assert.rejects(() => store.upsert([record(1)]), /disco lleno/);
   assert.equal(store.status().error, "disco lleno");
 });
+
+test("si IndexedDB falla al abrir se leen los históricos guardados en localStorage", async () => {
+  // Navegador con IndexedDB bloqueado (modo privado, cuota, permisos) pero con
+  // históricos ya guardados en localStorage: antes se perdían y la interfaz
+  // decía «no hay históricos guardados».
+  const storage = fakeStorage({ [DATASET_STORAGE_KEY]: JSON.stringify([record(1)]) });
+  const brokenIndexedDb = {
+    open() {
+      const request = {};
+      setTimeout(() => request.onerror?.(), 0);
+      return request;
+    }
+  };
+  const store = createBrowserDatasetStore({ storage, indexedDb: brokenIndexedDb });
+  const loaded = await store.ready;
+
+  assert.equal(loaded.length, 1);
+  assert.equal(store.status().error, null);
+  assert.match(store.status().source, /fallback:localstorage/);
+  assert.match(store.status().warning, /almacenamiento alternativo/);
+});
+
+test("si IndexedDB falla al guardar el dataset se guarda en el respaldo", async () => {
+  const storage = fakeStorage();
+  const brokenIndexedDb = {
+    open() {
+      const request = {};
+      setTimeout(() => request.onerror?.(), 0);
+      return request;
+    }
+  };
+  const store = createBrowserDatasetStore({ storage, indexedDb: brokenIndexedDb });
+  await store.ready;
+
+  await store.replaceAll([record(1)]);
+  assert.equal(store.getAll().length, 1);
+  assert.equal(store.status().error, null);
+  assert.match(store.status().warning, /se guardó en el almacenamiento alternativo/);
+  assert.ok(storage.getItem(DATASET_STORAGE_KEY).includes("fixtureId"));
+});
+
+test("sin IndexedDB ni respaldo el error de carga se declara en el estado", async () => {
+  const failing = {
+    kind: "failing",
+    async load() {
+      throw new Error("sin permiso");
+    },
+    async save() {},
+    async remove() {}
+  };
+  const store = createDatasetStore({ adapter: failing });
+  const loaded = await store.ready;
+
+  assert.deepEqual(loaded, []);
+  assert.equal(store.status().error, "sin permiso");
+});
+
+test("borrar avisa cuando el respaldo conserva los históricos", async () => {
+  const primary = createMemoryDatasetAdapter([record(1)]);
+  primary.remove = async () => {
+    throw new Error("bloqueado");
+  };
+  const fallback = createMemoryDatasetAdapter([record(1)]);
+  const store = createDatasetStore({ adapter: primary, fallbackAdapter: fallback });
+  await store.ready;
+
+  const cleared = await store.clear();
+
+  assert.deepEqual(cleared, [], "la caché en memoria sí se vacía");
+  assert.equal((await fallback.load()).length, 0, "el respaldo se borra igualmente");
+  assert.match(store.status().warning, /puede reaparecer al recargar/);
+});
+
+test("borrar falla si ningún almacén se puede vaciar", async () => {
+  const broken = (kind) => ({
+    kind,
+    async load() {
+      return [];
+    },
+    async save() {},
+    async remove() {
+      throw new Error(`${kind} bloqueado`);
+    }
+  });
+  const store = createDatasetStore({ adapter: broken("idb"), fallbackAdapter: broken("localstorage") });
+  await store.ready;
+
+  await assert.rejects(() => store.clear(), /bloqueado/);
+  assert.equal(store.status().error, "idb bloqueado");
+});

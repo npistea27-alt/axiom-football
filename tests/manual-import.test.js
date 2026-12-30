@@ -282,3 +282,62 @@ test("la importación manual conserva la precisión horaria declarada", () => {
   assert.equal(withPrecision(3, undefined).kickoffPrecision, null, "sin declaración no se inventa");
   assert.equal(withPrecision(4, "minuto").kickoffPrecision, null, "un valor desconocido se descarta");
 });
+
+test("un CSV con nombres en las columnas de equipo se rechaza con una explicación", async () => {
+  // Caso real: el archivo trae «Local» y «Visitante» con nombres. Antes se
+  // aceptaba y guardaba el nombre dentro del campo del ID: el partido entraba
+  // en los históricos pero ningún equipo se podía analizar después.
+  const csv = [
+    "Partido,Fecha,Local,Visitante,GolesLocal,GolesVisitante,Liga,Temporada,Estado",
+    "1001,2024-05-18,Bayern Munich,Werder Bremen,2,0,78,2023,FT",
+    "1002,2024-05-11,Werder Bremen,Bayern Munich,1,1,78,2023,FT"
+  ].join("\n");
+
+  const preview = await buildImportPreview({ content: csv, fileName: "nombres.csv", importedAt: NOW, existingRecords: [] });
+
+  assert.equal(preview.ok, false);
+  assert.equal(preview.summary.accepted, 0);
+  assert.ok(
+    preview.blockers.some((blocker) => /nombres, no IDs/.test(blocker) && /localId\/visitanteId/.test(blocker)),
+    preview.blockers.join(" | ")
+  );
+  assert.ok(
+    preview.rejected.some((entry) => entry.errors.some((message) => /no es un ID de equipo numérico/.test(message)))
+  );
+});
+
+test("si el CSV trae LocalId y Local, el ID no se toma del nombre", async () => {
+  const csv = [
+    "Partido,Fecha,LocalId,Local,VisitanteId,Visitante,GolesLocal,GolesVisitante,Liga,Temporada,Estado",
+    "1001,2024-05-18,157,Bayern Munich,134,Werder Bremen,2,0,78,2023,FT",
+    "1002,2024-05-11,134,Werder Bremen,157,Bayern Munich,1,1,78,2023,FT"
+  ].join("\n");
+
+  const preview = await buildImportPreview({ content: csv, fileName: "ids.csv", importedAt: NOW, existingRecords: [] });
+
+  assert.equal(preview.ok, true, preview.blockers.join(" "));
+  const record = preview.accepted[0];
+  assert.equal(record.homeTeamId, 157);
+  assert.equal(record.homeTeamName, "Bayern Munich");
+  assert.equal(record.awayTeamId, 134);
+  assert.equal(record.awayTeamName, "Werder Bremen");
+});
+
+test("un JSON con nombres en los campos de ID se rechaza y no se guarda", async () => {
+  const payload = [makeRealMatch({
+    id: 5001,
+    date: "2024-05-18T18:00:00.000Z",
+    homeTeamId: "Bayern Munich",
+    homeTeamName: "",
+    awayTeamId: "Werder Bremen",
+    awayTeamName: "",
+    homeGoals: 2,
+    awayGoals: 0
+  })];
+
+  const preview = await buildImportPreview({ content: JSON.stringify(payload), fileName: "roto.json", importedAt: NOW, existingRecords: [] });
+
+  assert.equal(preview.ok, false);
+  assert.equal(preview.summary.accepted, 0);
+  assert.throws(() => applyImport(preview, []), /Importación bloqueada/);
+});
