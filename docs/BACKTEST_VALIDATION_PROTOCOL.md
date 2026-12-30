@@ -131,6 +131,10 @@ Cada ejecución debe guardar:
 - lista de errores, abstenciones y exclusiones;
 - informe final y comando exacto para reproducirlo.
 
+Cada ejecución calcula además una identidad estable (`runChecksum`) sobre la huella del motor, la huella del arnés de backtest, el checksum del dataset y el hash de la configuración. No depende de la fecha, del identificador de ejecución ni de la ruta de salida.
+
+La única forma de cambiar el estado oficial del modelo es registrar esa identidad en `APPROVED_PROTOCOL_RUNS` (`engine/model-validation.js`) tras revisión humana. Sin registro, el estado permanece `NO_VALIDADO`, aunque los umbrales numéricos se superen.
+
 No sobrescribir ejecuciones anteriores. Toda modificación del motor posterior a ver resultados exige un nuevo bloque de prueba no utilizado.
 
 ## 10. Formato del informe final

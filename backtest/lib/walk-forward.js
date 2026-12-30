@@ -23,7 +23,7 @@ import {
   OBSERVATION_STATUS,
   aggregateObservations,
   blockBootstrap,
-  pairedDelta,
+  pairedDeltaFromPairs,
   scoreObservation
 } from "./metrics.js";
 import { UNIFORM_BASELINE, createBaselineTracker, uniformProbabilities } from "./baselines.js";
@@ -140,7 +140,9 @@ export function runWalkForward({ records, config, onBlock = null }) {
   let abstainedMatches = 0;
 
   const cohort = (marketId) => {
-    if (!cohorts.has(marketId)) cohorts.set(marketId, { all: [], model: [], baseline: [], uniform: [], meta: null });
+    if (!cohorts.has(marketId)) {
+      cohorts.set(marketId, { all: [], model: [], baseline: [], uniform: [], pairs: [], meta: null });
+    }
     return cohorts.get(marketId);
   };
 
@@ -282,6 +284,7 @@ export function runWalkForward({ records, config, onBlock = null }) {
 
         const store = cohort(market.id);
         store.all.push(observation);
+        const blockEntry = { marketId: market.id, observation, pair: null };
         if (!store.meta) {
           store.meta = { marketId: market.id, family: market.family, label: market.label, line: market.line ?? null, model: market.model ?? null };
         }
@@ -291,9 +294,15 @@ export function runWalkForward({ records, config, onBlock = null }) {
           entry.scored += 1;
           matchScored += 1;
           store.model.push(observation);
-          blockObservations.push({ marketId: market.id, observation });
+          blockObservations.push(blockEntry);
 
-          const leagueBucket = byLeague.get(`${match.leagueId}|${market.id}`) ?? { leagueId: match.leagueId, marketId: market.id, model: [], baseline: [] };
+          const leagueBucket = byLeague.get(`${match.leagueId}|${market.id}`) ?? {
+            leagueId: match.leagueId,
+            marketId: market.id,
+            model: [],
+            baseline: [],
+            pairs: []
+          };
           leagueBucket.model.push(observation);
           byLeague.set(`${match.leagueId}|${market.id}`, leagueBucket);
 
@@ -316,8 +325,14 @@ export function runWalkForward({ records, config, onBlock = null }) {
               store.baseline.push(baselineObservation);
               leagueBucket.baseline.push(baselineObservation);
               entry.baselineScored += 1;
-              // Diferencia pareada del mismo partido y mercado para el bootstrap.
-              observation.__delta = observation.brier - baselineObservation.brier;
+              // Par explícito: misma observación, mismo resultado, mismo mercado.
+              const pair = {
+                brier: observation.brier - baselineObservation.brier,
+                logLoss: (observation.logLoss ?? 0) - (baselineObservation.logLoss ?? 0)
+              };
+              blockEntry.pair = pair;
+              store.pairs.push(pair);
+              leagueBucket.pairs.push(pair);
             }
             baselineRow = {
               observations: baseline.observations,
@@ -381,22 +396,27 @@ export function runWalkForward({ records, config, onBlock = null }) {
 
     // Serie por bloque para el bootstrap temporal.
     const perMarketBlock = new Map();
-    for (const { marketId, observation } of blockObservations) {
-      const list = perMarketBlock.get(marketId) ?? [];
-      list.push(observation);
-      perMarketBlock.set(marketId, list);
+    for (const entry of blockObservations) {
+      const list = perMarketBlock.get(entry.marketId) ?? [];
+      list.push(entry);
+      perMarketBlock.set(entry.marketId, list);
     }
-    for (const [marketId, observations] of perMarketBlock) {
+    for (const [marketId, entries] of perMarketBlock) {
       const series = blockSeries.get(marketId) ?? [];
-      series.push({ id: `block-${block.index}`, value: observations.reduce((acc, entry) => acc + entry.brier, 0) / observations.length, n: observations.length });
+      series.push({
+        id: `block-${block.index}`,
+        value: entries.reduce((acc, entry) => acc + entry.observation.brier, 0) / entries.length,
+        n: entries.length
+      });
       blockSeries.set(marketId, series);
 
-      const paired = observations
-        .map((entry) => entry.__delta)
-        .filter((value) => Number.isFinite(value));
+      const paired = entries.filter((entry) => entry.pair !== null).map((entry) => entry.pair);
       if (paired.length) {
         const pairedSeries = pairedSeriesByMarket.get(marketId) ?? [];
-        pairedSeries.push({ id: `block-${block.index}`, value: paired.reduce((acc, value) => acc + value, 0) / paired.length });
+        pairedSeries.push({
+          id: `block-${block.index}`,
+          value: paired.reduce((acc, entry) => acc + entry.brier, 0) / paired.length
+        });
         pairedSeriesByMarket.set(marketId, pairedSeries);
       }
     }
@@ -422,27 +442,29 @@ export function runWalkForward({ records, config, onBlock = null }) {
     const model = aggregateObservations(store.all);
     const baseline = aggregateObservations(store.baseline);
     const uniform = aggregateObservations(store.uniform);
-    const delta = pairedDelta(store.model, store.baseline);
+    const delta = pairedDeltaFromPairs(store.pairs);
     const series = blockSeries.get(marketId) ?? [];
+    // El veredicto necesita el intervalo: se calcula antes y se pasa completo.
+    const deltaWithInterval = {
+      ...delta,
+      brierCI: blockBootstrap(series, {
+        iterations: config.bootstrap?.iterations ?? 2000,
+        seed: config.bootstrap?.seed ?? 1,
+        confidence: config.bootstrap?.confidence ?? 0.95
+      }),
+      deltaCI: blockBootstrap(pairedSeriesByMarket.get(marketId) ?? [], {
+        iterations: config.bootstrap?.iterations ?? 2000,
+        seed: (config.bootstrap?.seed ?? 1) + 7,
+        confidence: config.bootstrap?.confidence ?? 0.95
+      })
+    };
     metrics[marketId] = {
       ...store.meta,
       model,
       baseline: { name: "HISTORICAL_FREQUENCY", ...baseline },
       uniform: { name: UNIFORM_BASELINE, ...uniform },
-      delta: {
-        ...delta,
-        brierCI: blockBootstrap(series, {
-          iterations: config.bootstrap?.iterations ?? 2000,
-          seed: config.bootstrap?.seed ?? 1,
-          confidence: config.bootstrap?.confidence ?? 0.95
-        }),
-        deltaCI: blockBootstrap(pairedSeriesByMarket.get(marketId) ?? [], {
-          iterations: config.bootstrap?.iterations ?? 2000,
-          seed: (config.bootstrap?.seed ?? 1) + 7,
-          confidence: config.bootstrap?.confidence ?? 0.95
-        })
-      },
-      verdict: verdictFor(model, baseline, delta, config.criteria ?? {})
+      delta: deltaWithInterval,
+      verdict: verdictFor(model, baseline, deltaWithInterval, config.criteria ?? {})
     };
   }
 
@@ -471,7 +493,7 @@ export function runWalkForward({ records, config, onBlock = null }) {
       marketId: bucket.marketId,
       model: aggregateObservations(bucket.model),
       baseline: aggregateObservations(bucket.baseline),
-      delta: pairedDelta(bucket.model, bucket.baseline)
+      delta: pairedDeltaFromPairs(bucket.pairs)
     })),
     predictions,
     baselines: tracker.snapshot(),
@@ -491,7 +513,17 @@ export function verdictFor(model, baseline, delta, criteria = {}) {
     return { state: "NO_VALIDADO", reason: "Sin baseline comparable." };
   }
   if (delta.brierDelta < 0 && delta.logLossDelta < 0) {
-    return { state: "NO_VALIDADO", reason: "Supera al baseline en Brier y log-loss, pero no hay criterio aprobado ni intervalo de confianza suficiente." };
+    // El motivo debe describir la situación real: excluir cero del intervalo
+    // no es lo mismo que un intervalo que lo incluye.
+    const ci = delta.deltaCI ?? {};
+    const excludesZero =
+      Number.isFinite(ci.lower) && Number.isFinite(ci.upper) && (ci.upper < 0 || ci.lower > 0);
+    return {
+      state: "NO_VALIDADO",
+      reason: excludesZero
+        ? "Mejora al baseline y el intervalo del delta excluye cero, pero no hay criterio aprobado ni revisión humana registrada."
+        : "Mejora al baseline en Brier y log-loss, pero el intervalo del delta incluye cero y no hay criterio aprobado."
+    };
   }
   return { state: "NO_SUPERA_BASELINE", reason: "No mejora al baseline histórico en Brier y log-loss." };
 }

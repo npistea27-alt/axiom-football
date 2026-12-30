@@ -32,21 +32,47 @@ export function createBaselineTracker({ cardProfile = "STANDARD", minObservation
   }
 
   /**
-   * Registra la forma (id, línea, etiquetas) de cada mercado nuevo.
-   * Si el mercado aparece después de haber visto partidos, se rellena su
-   * historial con esos partidos ya observados: nunca con partidos futuros.
+   * Recalcula el historial de un mercado desde cero releyendo los partidos ya
+   * observados (nunca partidos futuros). Se usa cuando su forma cambia.
+   */
+  function rebuild(shapeList) {
+    const ids = new Set(shapeList.map((shape) => shape.id));
+    for (const key of [...counts.keys()]) {
+      const marketId = key.slice(key.indexOf("|") + 1);
+      if (ids.has(marketId)) counts.delete(key);
+    }
+    for (const record of observed) observeWith(record, shapeList);
+  }
+
+  /**
+   * Registra la forma (id, línea, etiquetas) de cada mercado.
+   *
+   * Un mercado puede aparecer primero sin selecciones (abstención por muestra
+   * insuficiente) y publicarse después: si solo se guardara la primera forma,
+   * el baseline quedaría vacío para siempre. Por eso la forma se actualiza
+   * cuando llegan etiquetas y el historial se recalcula con los partidos ya
+   * observados, nunca con partidos futuros.
    */
   function registerMarkets(markets) {
-    const added = [];
+    const changed = [];
     for (const market of Array.isArray(markets) ? markets : []) {
-      if (!market?.id || shapes.has(market.id)) continue;
+      if (!market?.id) continue;
       const shape = shapeOf(market);
-      shapes.set(market.id, shape);
-      added.push(shape);
+      const existing = shapes.get(market.id);
+      if (!existing) {
+        shapes.set(market.id, shape);
+        changed.push(shape);
+        continue;
+      }
+      const sameLabels =
+        existing.labels.length === shape.labels.length &&
+        existing.labels.every((label, index) => label === shape.labels[index]);
+      if (shape.labels.length > 0 && (!sameLabels || existing.line !== shape.line)) {
+        shapes.set(market.id, shape);
+        changed.push(shape);
+      }
     }
-    if (added.length && observed.length) {
-      for (const record of observed) observeWith(record, added);
-    }
+    if (changed.length) rebuild(changed);
   }
 
   function ensure(leagueId, marketId, labels) {

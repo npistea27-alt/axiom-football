@@ -181,6 +181,23 @@ export function blockBootstrap(blockValues, { iterations = 2000, seed = 1, confi
   };
 }
 
+/**
+ * Delta pareado a partir de pares explícitos del mismo partido y mercado.
+ * No empareja por posición: dos listas con longitudes distintas no pueden
+ * compararse por índice sin riesgo de desalinear observaciones.
+ */
+export function pairedDeltaFromPairs(pairs) {
+  const list = (Array.isArray(pairs) ? pairs : []).filter(
+    (entry) => Number.isFinite(entry?.brier) && Number.isFinite(entry?.logLoss)
+  );
+  if (list.length === 0) return { n: 0, brierDelta: null, logLossDelta: null, note: "Sin pares comparables." };
+  return {
+    n: list.length,
+    brierDelta: round(mean(list.map((entry) => entry.brier))),
+    logLossDelta: round(mean(list.map((entry) => entry.logLoss)))
+  };
+}
+
 /** Comparación pareada modelo vs baseline sobre los mismos partidos. */
 export function pairedDelta(modelObservations, baselineObservations) {
   const model = Array.isArray(modelObservations) ? modelObservations : [];
