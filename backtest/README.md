@@ -106,9 +106,24 @@ backtest/
 Pruebas: `tests/backtest-*.test.js` (liquidación, métricas, dataset,
 anti-leakage y baselines).
 
+## Identidad de la ejecución
+
+`manifest.json` guarda SHA de Git, versión de Node, huella del motor
+(`engine/*.js`), huella del arnés (`backtest/run.mjs` + `backtest/lib/*.js`),
+checksums de los paquetes, configuración completa y semilla.
+
+Ese conjunto produce `runChecksum`, una identidad que **no** depende de la fecha,
+del `run-id` ni de la ruta de salida: dos ejecuciones con el mismo motor, arnés,
+dataset y configuración dan la misma huella.
+
+`runChecksum` es el único valor que puede registrarse en
+`APPROVED_PROTOCOL_RUNS` (`engine/model-validation.js`). Registrarlo exige
+revisión humana del informe, de los controles anti-leakage y de un bloque de
+prueba no utilizado. Sin ese registro, el estado oficial del modelo sigue siendo
+`NO_VALIDADO` aunque el informe muestre ventajas puntuales.
+
 ## Reproducir un informe
 
-`manifest.json` de cada ejecución guarda SHA de Git, versión de Node, huella del
-motor (`engine/*.js`), checksums de los paquetes, configuración completa y
-semilla. El comando exacto de reproducción es el de la sección «Ejecutar» con la
-misma configuración y el mismo directorio de datos.
+El comando exacto de reproducción es el de la sección «Ejecutar» con la misma
+configuración y el mismo directorio de datos. Si `runChecksum` cambia sin que
+cambien esos cuatro componentes, hay un defecto de reproducibilidad.

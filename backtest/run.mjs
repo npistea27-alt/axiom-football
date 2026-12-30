@@ -11,12 +11,12 @@
  * mercados, interfaz ni configuración de producción.
  */
 
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildInventory, loadDataset } from "./lib/dataset.js";
+import { engineFingerprint, harnessFingerprint, runChecksumOf, sha256 } from "./lib/identity.js";
 import { oddsEvaluationState, runWalkForward } from "./lib/walk-forward.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -39,24 +39,21 @@ function parseArgs(argv) {
   return args;
 }
 
-function sha256(text) {
-  return crypto.createHash("sha256").update(text).digest("hex");
-}
-
-/** Huella del motor: hash de todos los módulos que pueden cambiar una probabilidad. */
-function engineFingerprint() {
-  const dir = path.join(REPO, "engine");
-  const files = fs
-    .readdirSync(dir)
-    .filter((file) => file.endsWith(".js"))
-    .sort();
-  const parts = files.map((file) => `${file}:${sha256(fs.readFileSync(path.join(dir, file), "utf8"))}`);
-  return { sha256: sha256(parts.join("\n")), files: files.length };
-}
-
 function gitSha() {
   try {
-    return fs.readFileSync(path.join(REPO, ".git", "HEAD"), "utf8").trim();
+    const raw = fs.readFileSync(path.join(REPO, ".git", "HEAD"), "utf8").trim();
+    if (!raw.startsWith("ref: ")) return raw;
+    const ref = raw.slice(5).trim();
+    const direct = path.join(REPO, ".git", ref);
+    if (fs.existsSync(direct)) return fs.readFileSync(direct, "utf8").trim();
+    const packed = path.join(REPO, ".git", "packed-refs");
+    if (fs.existsSync(packed)) {
+      for (const line of fs.readFileSync(packed, "utf8").split("\n")) {
+        const [sha, name] = line.trim().split(/\s+/);
+        if (name === ref) return sha;
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -83,7 +80,7 @@ function formatMetric(value, digits = 4) {
   return Number.isFinite(value) ? value.toFixed(digits) : "—";
 }
 
-function buildReport({ config, inventory, fingerprint, result, odds }) {
+function buildReport({ config, inventory, fingerprint, harness, runChecksum, result, odds }) {
   const lines = [];
   const metrics = result.metrics;
   const order = Object.keys(metrics).sort((a, b) => {
@@ -106,6 +103,10 @@ function buildReport({ config, inventory, fingerprint, result, odds }) {
   lines.push(`- Semilla bootstrap: ${config.bootstrap?.seed ?? 1}, iteraciones: ${config.bootstrap?.iterations ?? 2000}.`);
   lines.push(`- Huella del motor: \`${fingerprint.sha256.slice(0, 16)}…\` (${fingerprint.files} módulos).`);
   lines.push(`- Checksum del dataset: \`${inventory.datasetChecksum.slice(0, 16)}…\``);
+  lines.push(`- Huella del arnés de backtest: \`${harness.sha256.slice(0, 16)}…\` (${harness.files} módulos).`);
+  lines.push(`- Identidad de la ejecución: \`${runChecksum}\``);
+  lines.push("");
+  lines.push("> Esta identidad solo puede registrarse en `APPROVED_PROTOCOL_RUNS` tras revisión humana del informe, de los controles anti-leakage y de un bloque de prueba no utilizado.");
   lines.push("");
   lines.push("## Cobertura", "");
   lines.push(`- Partidos en el conjunto: ${result.summary.records}.`);
@@ -143,7 +144,8 @@ const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
 const datasetDir = resolvePath(args.dataset ?? config.datasetDir, "../axiom-data/packages/football-data");
 const outRoot = resolvePath(args.out ?? config.outputDir, "artifacts/backtest");
 
-const fingerprint = engineFingerprint();
+const fingerprint = engineFingerprint(REPO);
+const harness = harnessFingerprint(REPO);
 const configHash = sha256(JSON.stringify(config)).slice(0, 12);
 const runId = args["run-id"] ?? `${new Date().toISOString().replace(/[:.]/g, "-")}-${configHash}`;
 const outDir = path.join(outRoot, runId);
@@ -170,12 +172,21 @@ const result = runWalkForward({
 });
 const elapsedMs = Date.now() - started;
 
+const runChecksum = runChecksumOf({
+  engine: fingerprint,
+  harness,
+  datasetChecksum: dataset.checksum,
+  configHash
+});
+
 const manifest = {
   runId,
+  runChecksum,
   generatedAt: new Date().toISOString(),
   gitSha: gitSha(),
   node: process.version,
   engineFingerprint: fingerprint,
+  harnessFingerprint: harness,
   configPath: path.relative(REPO, configPath),
   config,
   configHash,
@@ -219,10 +230,15 @@ for (const row of result.predictions) fs.writeSync(handle, `${JSON.stringify(row
 fs.closeSync(handle);
 
 const odds = oddsEvaluationState();
-fs.writeFileSync(path.join(outDir, "report.md"), `${buildReport({ config, inventory, fingerprint, result, odds })}\n`, "utf8");
+fs.writeFileSync(
+  path.join(outDir, "report.md"),
+  `${buildReport({ config, inventory, fingerprint, harness, runChecksum, result, odds })}\n`,
+  "utf8"
+);
 
 const summary = {
   runId,
+  runChecksum,
   outDir,
   elapsedMs,
   records: result.summary.records,
@@ -251,6 +267,7 @@ writeJson(path.join(outDir, "summary.json"), summary);
 if (!args.quiet) {
   console.log("");
   console.log(`Listo en ${(elapsedMs / 1000).toFixed(1)} s → ${path.relative(REPO, outDir)}`);
+  console.log(`Identidad de la ejecución: ${runChecksum}`);
   console.log(`Partidos evaluados: ${summary.evaluatedMatches} · con mercados: ${summary.scoredMatches}`);
   console.log(`Controles: ${summary.controls.leakedFixtures} fugas · ${summary.controls.sameDayRecords} mismo día`);
   console.log(`Apuestas/EV: ${summary.odds}`);
