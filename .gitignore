@@ -5,3 +5,6 @@ axiom-data/
 
 # Sistema
 .DS_Store
+
+# Artefactos del backtest: nunca se versionan.
+artifacts/

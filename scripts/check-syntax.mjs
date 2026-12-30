@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TARGETS = [".", "engine", "scripts", "tests", "tests/helpers"];
+const TARGETS = [".", "engine", "scripts", "tests", "tests/helpers", "backtest", "backtest/lib"];
 
 function collect(dir) {
   const absolute = path.join(ROOT, dir);
